@@ -1,0 +1,722 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.model.ChatMode
+import com.example.ui.components.ComposerBar
+import com.example.ui.components.DataUrlOrRemoteImage
+import com.example.ui.components.MarkdownText
+import com.example.ui.components.MessageListItem
+import com.example.ui.components.MolysMark
+import com.example.ui.components.SandboxWebPreview
+import com.example.ui.components.SettingsDialog
+import com.example.ui.components.SidebarContent
+import com.example.ui.components.WorkingShimmerLabel
+import com.example.ui.theme.LocalMolysPalette
+import com.example.ui.theme.NewsreaderFontFamily
+import com.example.viewmodel.StudioUiState
+import com.example.viewmodel.StudioViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun StudioScreen(viewModel: StudioViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val palette = LocalMolysPalette.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
+    var settingsOpen by remember { mutableStateOf(false) }
+    var copiedMessageId by remember { mutableStateOf<String?>(null) }
+    var pendingSaveImageUrl by remember { mutableStateOf<String?>(null) }
+    var pendingSaveHtml by remember { mutableStateOf<String?>(null) }
+
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onPickUris(listOf(uri))
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onPickUris(uris)
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startVoiceInput()
+        } else {
+            viewModel.onMicrophonePermissionDenied()
+        }
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportChatsToUri(uri)
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importChatsFromUri(uri)
+        }
+    }
+
+    val savePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        val url = pendingSaveImageUrl
+        pendingSaveImageUrl = null
+        if (uri != null && url != null) {
+            viewModel.saveDataUrlImageToUri(url, uri)
+        }
+    }
+
+    val saveHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        val html = pendingSaveHtml
+        pendingSaveHtml = null
+        if (uri != null && html != null) {
+            viewModel.saveHtmlToUri(html, uri)
+        }
+    }
+
+    fun requestVoiceInput() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.startVoiceInput()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, 0f),
+                        radius = size.maxDimension * 0.7f
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.limeGlow.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(0f, size.height),
+                        radius = size.maxDimension * 0.6f
+                    )
+                )
+            }
+    ) {
+        val isWide = maxWidth >= 840.dp
+
+        if (isWide) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                SidebarContent(
+                    threads = state.visibleThreads,
+                    activeId = state.activeId,
+                    query = state.query,
+                    confirmDeleteId = state.confirmDeleteId,
+                    onQueryChange = viewModel::setQuery,
+                    onOpenThread = viewModel::openThread,
+                    onNewChat = viewModel::newChat,
+                    onDeleteThread = viewModel::removeThread,
+                    onOpenSettings = { settingsOpen = true },
+                    modifier = Modifier.width(288.dp)
+                )
+                VerticalDivider(color = palette.line)
+                StudioMainPane(
+                    state = state,
+                    showMenuButton = false,
+                    copiedMessageId = copiedMessageId,
+                    onOpenDrawer = {},
+                    onOpenSettings = { settingsOpen = true },
+                    onNewChat = viewModel::newChat,
+                    onModeChange = viewModel::setMode,
+                    onDraftChange = viewModel::setDraft,
+                    onPickPhoto = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onPickFiles = {
+                        filePicker.launch(arrayOf("*/*"))
+                    },
+                    onRemoveImage = viewModel::removePendingImage,
+                    onRemoveFiles = viewModel::removePendingFiles,
+                    onCancelEdit = viewModel::cancelEdit,
+                    onStartOrStopVoice = ::requestVoiceInput,
+                    onCancelVoice = viewModel::cancelVoice,
+                    onSubmit = { viewModel.submit() },
+                    onStopAll = viewModel::stopAll,
+                    onCopy = { id, text ->
+                        clipboard.setText(AnnotatedString(text))
+                        copiedMessageId = id
+                        scope.launch {
+                            delay(1200)
+                            if (copiedMessageId == id) copiedMessageId = null
+                        }
+                    },
+                    onToggleSpeak = viewModel::toggleSpeak,
+                    onEdit = viewModel::startEditMessage,
+                    onRetry = viewModel::retry,
+                    onToggleAppExpand = viewModel::toggleAppExpanded,
+                    onOpenFullscreenApp = { viewModel.openFullscreenApp(it) },
+                    onDownloadHtml = { html ->
+                        pendingSaveHtml = html
+                        saveHtmlLauncher.launch("molysai-app.html")
+                    },
+                    onSavePicture = { url ->
+                        pendingSaveImageUrl = url
+                        savePictureLauncher.launch("molysai-picture.png")
+                    },
+                    onSharePicture = { url ->
+                        viewModel.createShareImageIntent(url)?.let { shareIntent ->
+                            context.startActivity(Intent.createChooser(shareIntent, "Share picture"))
+                        }
+                    },
+                    onOpenFullscreenImage = { viewModel.openFullscreenImage(it) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    ModalDrawerSheet(
+                        drawerContainerColor = palette.background,
+                        drawerContentColor = palette.foreground,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        modifier = Modifier.width(304.dp)
+                    ) {
+                        SidebarContent(
+                            threads = state.visibleThreads,
+                            activeId = state.activeId,
+                            query = state.query,
+                            confirmDeleteId = state.confirmDeleteId,
+                            onQueryChange = viewModel::setQuery,
+                            onOpenThread = { id ->
+                                viewModel.openThread(id)
+                                scope.launch { drawerState.close() }
+                            },
+                            onNewChat = {
+                                viewModel.newChat()
+                                scope.launch { drawerState.close() }
+                            },
+                            onDeleteThread = viewModel::removeThread,
+                            onOpenSettings = {
+                                scope.launch { drawerState.close() }
+                                settingsOpen = true
+                            },
+                            onCloseDrawer = {
+                                scope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                    }
+                }
+            ) {
+                StudioMainPane(
+                    state = state,
+                    showMenuButton = true,
+                    copiedMessageId = copiedMessageId,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenSettings = { settingsOpen = true },
+                    onNewChat = viewModel::newChat,
+                    onModeChange = viewModel::setMode,
+                    onDraftChange = viewModel::setDraft,
+                    onPickPhoto = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onPickFiles = {
+                        filePicker.launch(arrayOf("*/*"))
+                    },
+                    onRemoveImage = viewModel::removePendingImage,
+                    onRemoveFiles = viewModel::removePendingFiles,
+                    onCancelEdit = viewModel::cancelEdit,
+                    onStartOrStopVoice = ::requestVoiceInput,
+                    onCancelVoice = viewModel::cancelVoice,
+                    onSubmit = { viewModel.submit() },
+                    onStopAll = viewModel::stopAll,
+                    onCopy = { id, text ->
+                        clipboard.setText(AnnotatedString(text))
+                        copiedMessageId = id
+                        scope.launch {
+                            delay(1200)
+                            if (copiedMessageId == id) copiedMessageId = null
+                        }
+                    },
+                    onToggleSpeak = viewModel::toggleSpeak,
+                    onEdit = viewModel::startEditMessage,
+                    onRetry = viewModel::retry,
+                    onToggleAppExpand = viewModel::toggleAppExpanded,
+                    onOpenFullscreenApp = { viewModel.openFullscreenApp(it) },
+                    onDownloadHtml = { html ->
+                        pendingSaveHtml = html
+                        saveHtmlLauncher.launch("molysai-app.html")
+                    },
+                    onSavePicture = { url ->
+                        pendingSaveImageUrl = url
+                        savePictureLauncher.launch("molysai-picture.png")
+                    },
+                    onSharePicture = { url ->
+                        viewModel.createShareImageIntent(url)?.let { shareIntent ->
+                            context.startActivity(Intent.createChooser(shareIntent, "Share picture"))
+                        }
+                    },
+                    onOpenFullscreenImage = { viewModel.openFullscreenImage(it) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+
+    if (settingsOpen) {
+        SettingsDialog(
+            settings = state.settings,
+            busy = state.busy,
+            attaching = state.attaching,
+            listening = state.listening,
+            confirmClear = state.confirmClear,
+            transferNotice = state.transferNotice,
+            onVoiceSelected = viewModel::updateVoice,
+            onSpeakRepliesChanged = viewModel::updateSpeakReplies,
+            onExportChats = {
+                exportBackupLauncher.launch(viewModel.defaultBackupFilename())
+            },
+            onImportChats = {
+                importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onClearAll = {
+                val wasConfirmed = state.confirmClear
+                viewModel.clearAllConversations()
+                if (wasConfirmed) settingsOpen = false
+            },
+            onDismiss = {
+                viewModel.resetConfirmClear()
+                viewModel.clearTransferNotice()
+                settingsOpen = false
+            }
+        )
+    }
+
+    state.fullscreenAppHtml?.let { html ->
+        Dialog(
+            onDismissRequest = { viewModel.openFullscreenApp(null) },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                color = palette.background,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_preview_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.foreground
+                        )
+                        IconButton(
+                            onClick = { viewModel.openFullscreenApp(null) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = palette.foreground
+                            )
+                        }
+                    }
+                    SandboxWebPreview(
+                        html = html,
+                        fillMax = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    state.fullscreenImageUrl?.let { url ->
+        Dialog(
+            onDismissRequest = { viewModel.openFullscreenImage(null) },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                color = Color.Black,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    DataUrlOrRemoteImage(
+                        imageUrl = url,
+                        contentDescription = stringResource(R.string.generated_picture_desc),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    )
+                    IconButton(
+                        onClick = { viewModel.openFullscreenImage(null) },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioMainPane(
+    state: StudioUiState,
+    showMenuButton: Boolean,
+    copiedMessageId: String?,
+    onOpenDrawer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onNewChat: () -> Unit,
+    onModeChange: (ChatMode) -> Unit,
+    onDraftChange: (String) -> Unit,
+    onPickPhoto: () -> Unit,
+    onPickFiles: () -> Unit,
+    onRemoveImage: () -> Unit,
+    onRemoveFiles: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onStartOrStopVoice: () -> Unit,
+    onCancelVoice: () -> Unit,
+    onSubmit: () -> Unit,
+    onStopAll: () -> Unit,
+    onCopy: (String, String) -> Unit,
+    onToggleSpeak: (String, String) -> Unit,
+    onEdit: (com.example.model.ChatMessage, Int) -> Unit,
+    onRetry: () -> Unit,
+    onToggleAppExpand: (String) -> Unit,
+    onOpenFullscreenApp: (String) -> Unit,
+    onDownloadHtml: (String) -> Unit,
+    onSavePicture: (String) -> Unit,
+    onSharePicture: (String) -> Unit,
+    onOpenFullscreenImage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalMolysPalette.current
+    val listState = rememberLazyListState()
+    val messages = state.activeThread?.messages.orEmpty()
+    val showEmpty = messages.isEmpty()
+
+    LaunchedEffect(messages.size, state.workingText, state.busy) {
+        if (messages.isNotEmpty()) {
+            val target = if (state.busy) messages.size else messages.lastIndex
+            listState.animateScrollToItem(target.coerceAtLeast(0))
+        }
+    }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Column(modifier = Modifier.statusBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showMenuButton) {
+                        IconButton(
+                            onClick = onOpenDrawer,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("open_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Menu,
+                                contentDescription = stringResource(R.string.show_navigation),
+                                tint = palette.foreground
+                            )
+                        }
+                        MolysMark(size = 28.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = NewsreaderFontFamily,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = palette.foreground
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("topbar_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.settings_title),
+                            tint = palette.muted
+                        )
+                    }
+                    TextButton(
+                        onClick = onNewChat,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("topbar_new_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = palette.foreground,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.new_chat_short),
+                            color = palette.foreground
+                        )
+                    }
+                }
+                HorizontalDivider(color = palette.line)
+            }
+        },
+        bottomBar = {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                ComposerBar(
+                    mode = state.mode,
+                    draft = state.draft,
+                    pendingImage = state.pendingImage,
+                    pendingFiles = state.pendingFiles,
+                    busy = state.busy,
+                    attaching = state.attaching,
+                    listening = state.listening,
+                    editing = state.editId != null,
+                    error = state.error,
+                    onModeChange = onModeChange,
+                    onDraftChange = onDraftChange,
+                    onPickPhoto = onPickPhoto,
+                    onPickFiles = onPickFiles,
+                    onRemoveImage = onRemoveImage,
+                    onRemoveFiles = onRemoveFiles,
+                    onCancelEdit = onCancelEdit,
+                    onStartOrStopVoice = onStartOrStopVoice,
+                    onCancelVoice = onCancelVoice,
+                    onSubmit = onSubmit,
+                    onStopAll = onStopAll,
+                    modifier = Modifier.widthIn(max = 768.dp)
+                )
+            }
+        },
+        modifier = modifier
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            if (showEmpty) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 768.dp)
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.faint
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.empty_headline),
+                        style = MaterialTheme.typography.displayLarge,
+                        color = palette.foreground
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (state.mode == ChatMode.APP) {
+                            stringResource(R.string.empty_subtitle_app)
+                        } else {
+                            stringResource(R.string.empty_subtitle_default)
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.muted
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.card)
+                            .border(BorderStroke(1.dp, palette.line), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.empty_tier_note),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.muted
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 768.dp)
+                ) {
+                    itemsIndexed(messages, key = { _, msg -> msg.id }) { index, msg ->
+                        MessageListItem(
+                            message = msg,
+                            isLast = index == messages.lastIndex,
+                            isCopied = copiedMessageId == msg.id,
+                            isSpeaking = state.speakingId == msg.id,
+                            isAppExpanded = msg.id in state.expandedApps,
+                            onCopy = { text -> onCopy(msg.id, text) },
+                            onToggleSpeak = { onToggleSpeak(msg.id, msg.content) },
+                            onEdit = { onEdit(msg, index) },
+                            onRetry = onRetry,
+                            onToggleAppExpand = { onToggleAppExpand(msg.id) },
+                            onOpenFullscreenApp = onOpenFullscreenApp,
+                            onDownloadHtml = onDownloadHtml,
+                            onSavePicture = onSavePicture,
+                            onSharePicture = onSharePicture,
+                            onOpenFullscreenImage = onOpenFullscreenImage
+                        )
+                    }
+
+                    if (state.busy) {
+                        item(key = "working_stream") {
+                            if (state.workingText.isNotBlank() &&
+                                state.busyMode != ChatMode.PICTURE &&
+                                state.busyMode != ChatMode.APP &&
+                                state.workingText != "Working"
+                            ) {
+                                MarkdownText(source = state.workingText)
+                            } else {
+                                WorkingShimmerLabel()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
