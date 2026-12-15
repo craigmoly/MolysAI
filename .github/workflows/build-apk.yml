@@ -38,25 +38,23 @@ jobs:
           FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
         run: |
           if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
-            echo "::error::Missing repository secret FIREBASE_GOOGLE_SERVICES_JSON. Add the Firebase Android google-services.json contents as this secret before building."
+            echo "::error::Missing repository secret FIREBASE_GOOGLE_SERVICES_JSON."
             exit 1
           fi
           printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
           python3 -m json.tool app/google-services.json > /dev/null
 
-      - name: Prepare debug signing key and Gradle wrapper
+      - name: Restore persistent debug signing key
+        env:
+          MOLYSAI_DEBUG_KEYSTORE_BASE64: ${{ secrets.MOLYSAI_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=MolysAI Debug,O=MolysAI,C=GB"
+          if [ -z "$MOLYSAI_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing repository secret MOLYSAI_DEBUG_KEYSTORE_BASE64."
+            exit 1
           fi
+          printf '%s' "$MOLYSAI_DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey |
+            grep -E 'SHA1:|SHA256:'
           chmod +x gradlew
 
       - name: Set up Gradle
