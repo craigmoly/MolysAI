@@ -284,7 +284,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         viewModelScope.launch {
+            val removed = chatRepo.getAllThreadsOnce().firstOrNull { it.id == id }
             chatRepo.deleteThread(id)
+            removed?.messages?.forEach { msg -> deleteGeneratedImageIfLocal(msg.imageUrl) }
         }
     }
 
@@ -582,13 +584,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
             try {
                 if (runMode == ChatMode.PICTURE) {
-                    val dataUrl = aiRepo.generatePictureDataUrl(content)
+                    val outDir = File(getApplication<Application>().filesDir, "generated_images")
+                    val imageUri = aiRepo.generatePictureFileUri(outDir, content)
                     val reply = ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = "assistant",
                         content = "",
                         mode = ChatMode.PICTURE,
-                        imageUrl = dataUrl,
+                        imageUrl = imageUri,
                         createdAt = System.currentTimeMillis()
                     )
                     chatRepo.saveThread(
@@ -704,6 +707,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             chatRepo.clearAll()
             settingsRepo.setActiveThreadId(null)
+            withContext(Dispatchers.IO) {
+                File(getApplication<Application>().filesDir, "generated_images").deleteRecursively()
+            }
         }
         draftFlow.update {
             it.copy(
@@ -732,7 +738,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 draftFlow.update { it.copy(transferNotice = "There are no chats to export yet.") }
                 return@launch
             }
-            val json = ChatBackupManager.serialize(threads, uiState.value.settings)
+            val portableThreads = withContext(Dispatchers.IO) {
+                threads.map { thread ->
+                    thread.copy(
+                        messages = thread.messages.map { msg ->
+                            val url = msg.imageUrl
+                            if (url != null && url.startsWith("file://")) {
+                                val bytes = readStoredImageBytes(url)
+                                if (bytes != null) {
+                                    val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                    msg.copy(imageUrl = "data:image/png;base64,$encoded")
+                                } else {
+                                    msg.copy(imageUrl = null, imageDropped = true)
+                                }
+                            } else {
+                                msg
+                            }
+                        }
+                    )
+                }
+            }
+            val json = ChatBackupManager.serialize(portableThreads, uiState.value.settings)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
@@ -782,9 +808,32 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     return@launch
                 }
-                chatRepo.insertThreads(merged.addedThreads)
+                val materializedAdded = withContext(Dispatchers.IO) {
+                    val outDir = File(getApplication<Application>().filesDir, "generated_images")
+                    merged.addedThreads.map { thread ->
+                        thread.copy(
+                            messages = thread.messages.map { msg ->
+                                val url = msg.imageUrl
+                                if (url != null && url.startsWith("data:", ignoreCase = true)) {
+                                    val bytes = readStoredImageBytes(url)
+                                    if (bytes != null) {
+                                        outDir.mkdirs()
+                                        val file = File(outDir, "${UUID.randomUUID()}.png")
+                                        file.writeBytes(bytes)
+                                        msg.copy(imageUrl = "file://${file.absolutePath}")
+                                    } else {
+                                        msg
+                                    }
+                                } else {
+                                    msg
+                                }
+                            }
+                        )
+                    }
+                }
+                chatRepo.insertThreads(materializedAdded)
                 if (uiState.value.activeId == null) {
-                    settingsRepo.setActiveThreadId(merged.addedThreads.firstOrNull()?.id)
+                    settingsRepo.setActiveThreadId(materializedAdded.firstOrNull()?.id)
                 }
                 if (parsed.settings != null) {
                     settingsRepo.updateSettings(parsed.settings)
@@ -808,11 +857,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun saveDataUrlImageToUri(dataUrl: String, uri: Uri) {
+    fun saveDataUrlImageToUri(imageUrl: String, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            val comma = dataUrl.indexOf(',')
-            if (comma < 0) return@launch
-            val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+            val bytes = readStoredImageBytes(imageUrl) ?: return@launch
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(bytes)
             }
@@ -827,12 +874,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun createShareImageIntent(dataUrl: String): Intent? {
-        val comma = dataUrl.indexOf(',')
-        if (comma < 0) return null
+    fun createShareImageIntent(imageUrl: String): Intent? {
         return runCatching {
             val app = getApplication<Application>()
-            val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+            val bytes = readStoredImageBytes(imageUrl) ?: return null
             val dir = File(app.cacheDir, "images").apply { mkdirs() }
             val file = File(dir, "molysai-picture.png")
             file.writeBytes(bytes)
@@ -843,6 +888,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }.getOrNull()
+    }
+
+    private fun readStoredImageBytes(imageUrl: String): ByteArray? {
+        return when {
+            imageUrl.startsWith("data:", ignoreCase = true) -> {
+                val comma = imageUrl.indexOf(',')
+                if (comma < 0) null
+                else runCatching { Base64.decode(imageUrl.substring(comma + 1), Base64.DEFAULT) }.getOrNull()
+            }
+            imageUrl.startsWith("file://") -> {
+                val path = Uri.parse(imageUrl).path ?: return null
+                val file = File(path)
+                if (file.exists()) file.readBytes() else null
+            }
+            else -> null
+        }
+    }
+
+    private fun deleteGeneratedImageIfLocal(imageUrl: String?) {
+        if (imageUrl == null || !imageUrl.startsWith("file://")) return
+        val path = Uri.parse(imageUrl).path ?: return
+        runCatching { File(path).delete() }
     }
 
     override fun onCleared() {

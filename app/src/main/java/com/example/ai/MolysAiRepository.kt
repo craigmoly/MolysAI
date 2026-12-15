@@ -27,6 +27,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 
 private const val TAG = "MolysAiRepo"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -198,7 +201,7 @@ class MolysAiRepository {
         }
     }
 
-    suspend fun generatePictureDataUrl(prompt: String): String {
+    suspend fun generatePictureFileUri(outputDir: File, prompt: String): String {
         val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
             val response = imageGenModel.generateContent(prompt)
             val part = response.candidates.firstOrNull()
@@ -208,11 +211,13 @@ class MolysAiRepository {
         } ?: throw IllegalStateException("Picture came back empty.")
 
         return withContext(Dispatchers.IO) {
-            val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            outputDir.mkdirs()
+            val outFile = File(outputDir, "${UUID.randomUUID()}.png")
+            FileOutputStream(outFile).use { fos ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
             bitmap.recycle()
-            val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-            "data:image/png;base64,$encoded"
+            "file://${outFile.absolutePath}"
         }
     }
 

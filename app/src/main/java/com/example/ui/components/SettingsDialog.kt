@@ -225,6 +225,7 @@ fun SettingsDialog(
                         onClick = onExportChats,
                         enabled = !transferDisabled,
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
                         modifier = Modifier
@@ -238,12 +239,17 @@ fun SettingsDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.export_chats), maxLines = 1)
+                        Text(
+                            text = stringResource(R.string.export_chats),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = onImportChats,
                         enabled = !transferDisabled,
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
                         modifier = Modifier
@@ -257,7 +263,11 @@ fun SettingsDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.import_chats), maxLines = 1)
+                        Text(
+                            text = stringResource(R.string.import_chats),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                     }
                 }
                 if (!transferNotice.isNullOrBlank()) {
