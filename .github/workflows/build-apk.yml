@@ -42,7 +42,24 @@ jobs:
             exit 1
           fi
           printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
-          python3 -m json.tool app/google-services.json > /dev/null
+          python3 - <<'PY'
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          clients = data.get("client", [])
+          target = next(
+              (c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.molysai.qxkrmp"),
+              None,
+          )
+          if target is None:
+              print("::error::app/google-services.json is missing Android client com.aistudio.molysai.qxkrmp.")
+              sys.exit(1)
+          has_web_client = any(o.get("client_type") == 3 for o in target.get("oauth_client", []))
+          if not has_web_client:
+              print("::error::Google Sign-In Web OAuth client (client_type 3) is missing from app/google-services.json. Enable Google Sign-In in Firebase Authentication and update FIREBASE_GOOGLE_SERVICES_JSON.")
+              sys.exit(1)
+          print("Verified Firebase and Google Sign-In configuration in app/google-services.json.")
+          PY
 
       - name: Restore cached debug signing key
         uses: actions/cache@v4
@@ -73,6 +90,10 @@ jobs:
           chmod +x gradlew
           echo "Firebase Android signing fingerprints:"
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:'
+          SHA1_HASH="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | sed -n 's/.*SHA1:[[:space:]]*//p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if ! grep -qi "$SHA1_HASH" app/google-services.json; then
+            echo "::warning::Signing SHA-1 ($SHA1_HASH) is not listed in app/google-services.json. Add this SHA-1 in Firebase Project Settings or set MOLYSAI_DEBUG_KEYSTORE_BASE64 so Google Sign-In works in the built APK."
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
