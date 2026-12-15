@@ -15,3 +15,18 @@ An Android AI chat studio built with Kotlin, Jetpack Compose, Material 3, Room, 
 ```bash
 ./gradlew assembleDebug
 ```
+
+
+## Firebase setup
+
+The Android project uses Firebase AI Logic and Firebase App Check. A valid Firebase Android app configuration is required; the repository intentionally does not contain `google-services.json`.
+
+1. Create or select a Firebase project and register the Android app with application ID `com.aistudio.molysai.qxkrmp`.
+2. Download that app's `google-services.json`.
+3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
+4. Name the secret `FIREBASE_GOOGLE_SERVICES_JSON` and paste the complete contents of `google-services.json`.
+5. Configure Firebase AI Logic and App Check for the registered Android app, then run the **Build Android APK** workflow from the Actions tab.
+
+The workflow runs unit tests and Android lint before building debug and release APKs. APKs are uploaded as the `MolysAI-Android-APKs` workflow artifact.
+
+**Note:** The release APK currently uses a generated debug signing key for testing and installation. It is not a production release signature. A production distribution build needs a private release keystore stored in GitHub Actions secrets.
