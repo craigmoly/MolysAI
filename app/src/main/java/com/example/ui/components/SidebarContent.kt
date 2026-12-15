@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +63,8 @@ fun SidebarContent(
     onDeleteThread: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onCloseDrawer: (() -> Unit)? = null,
+    userDisplayName: String? = null,
+    userEmail: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalMolysPalette.current
@@ -246,17 +250,58 @@ fun SidebarContent(
                 .testTag("sidebar_settings_button"),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val initial = (userDisplayName?.trim()?.firstOrNull()
+                ?: userEmail?.trim()?.firstOrNull())?.uppercaseChar()?.toString()
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent.copy(alpha = 0.16f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (initial != null) {
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accent
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Person,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = userDisplayName?.takeIf { it.isNotBlank() }
+                        ?: userEmail?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!userDisplayName.isNullOrBlank() && !userEmail.isNullOrBlank()) {
+                    Text(
+                        text = userEmail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 imageVector = Icons.Outlined.Settings,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.settings_title),
                 tint = palette.muted,
                 modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.muted
             )
         }
     }

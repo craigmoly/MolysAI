@@ -94,7 +94,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun StudioScreen(viewModel: StudioViewModel) {
+fun StudioScreen(
+    viewModel: StudioViewModel,
+    userDisplayName: String? = null,
+    userEmail: String? = null,
+    onSignOut: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val palette = LocalMolysPalette.current
     val context = LocalContext.current
@@ -217,6 +222,8 @@ fun StudioScreen(viewModel: StudioViewModel) {
                     onNewChat = viewModel::newChat,
                     onDeleteThread = viewModel::removeThread,
                     onOpenSettings = { settingsOpen = true },
+                    userDisplayName = userDisplayName,
+                    userEmail = userEmail,
                     modifier = Modifier.width(288.dp)
                 )
                 VerticalDivider(color = palette.line)
@@ -309,6 +316,8 @@ fun StudioScreen(viewModel: StudioViewModel) {
                             onCloseDrawer = {
                                 scope.launch { drawerState.close() }
                             },
+                            userDisplayName = userDisplayName,
+                            userEmail = userEmail,
                             modifier = Modifier.fillMaxHeight()
                         )
                     }
@@ -374,6 +383,8 @@ fun StudioScreen(viewModel: StudioViewModel) {
     if (settingsOpen) {
         SettingsDialog(
             settings = state.settings,
+            userDisplayName = userDisplayName,
+            userEmail = userEmail,
             busy = state.busy,
             attaching = state.attaching,
             listening = state.listening,
@@ -391,6 +402,11 @@ fun StudioScreen(viewModel: StudioViewModel) {
                 val wasConfirmed = state.confirmClear
                 viewModel.clearAllConversations()
                 if (wasConfirmed) settingsOpen = false
+            },
+            onSignOut = {
+                settingsOpen = false
+                viewModel.stopAll()
+                onSignOut()
             },
             onDismiss = {
                 viewModel.resetConfirmClear()

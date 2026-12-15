@@ -9,7 +9,7 @@
     <string name="no_matching_chats">No chats match your search.</string>
     <string name="no_chats_yet">No chats yet.</string>
     <string name="empty_headline">Ask clearly. Get a straight answer.</string>
-    <string name="empty_subtitle_default">Chat, pictures, and a voice you can read replies back with. Conversations stay on this device.</string>
+    <string name="empty_subtitle_default">Chat, pictures, and a voice you can read replies back with. Synced privately to your account.</string>
     <string name="empty_subtitle_app">Add a zip of notes or source. MolysAI builds one page you can use here.</string>
     <string name="empty_tier_note">Powered by Gemini via Firebase AI Logic — Ask, Picture, Voice and App modes work out of the box with no API key required.</string>
     <string name="placeholder_ask">Ask anything</string>
@@ -59,4 +59,12 @@
     <string name="clear_all_conversations">Clear all conversations</string>
     <string name="tap_again_to_clear">Tap again to clear everything</string>
     <string name="done">Done</string>
+    <string name="sign_in_headline">Sign in to MolysAI</string>
+    <string name="sign_in_subtitle">Sync your conversations, voice settings, and creations across devices with your Google account.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="account_label">Account</string>
+    <string name="sign_out">Sign out</string>
+    <string name="chats_sync_to_account">Chats sync privately to your Google account.</string>
+    <string name="cloud_sync_error">Could not load synced chats right now. Pull or retry.</string>
 </resources>

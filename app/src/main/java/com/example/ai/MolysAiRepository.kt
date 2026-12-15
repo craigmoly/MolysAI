@@ -27,9 +27,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
-import java.util.UUID
 
 private const val TAG = "MolysAiRepo"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -201,7 +198,7 @@ class MolysAiRepository {
         }
     }
 
-    suspend fun generatePictureFileUri(outputDir: File, prompt: String): String {
+    suspend fun generatePictureDataUrl(prompt: String): String {
         val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
             val response = imageGenModel.generateContent(prompt)
             val part = response.candidates.firstOrNull()
@@ -211,13 +208,39 @@ class MolysAiRepository {
         } ?: throw IllegalStateException("Picture came back empty.")
 
         return withContext(Dispatchers.IO) {
-            outputDir.mkdirs()
-            val outFile = File(outputDir, "${UUID.randomUUID()}.png")
-            FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            try {
+                val maxSide = 1024
+                val largest = maxOf(bitmap.width, bitmap.height)
+                val scaled = if (largest > maxSide) {
+                    val ratio = maxSide.toFloat() / largest.toFloat()
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        maxOf(1, (bitmap.width * ratio).toInt()),
+                        maxOf(1, (bitmap.height * ratio).toInt()),
+                        true
+                    )
+                } else {
+                    bitmap
+                }
+                try {
+                    val stream = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 86, stream)
+                    if (stream.size() > 550_000) {
+                        stream.reset()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 74, stream)
+                    }
+                    if (stream.size() > 550_000) {
+                        stream.reset()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 60, stream)
+                    }
+                    val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                    "data:image/jpeg;base64,$encoded"
+                } finally {
+                    if (scaled !== bitmap) scaled.recycle()
+                }
+            } finally {
+                bitmap.recycle()
             }
-            bitmap.recycle()
-            "file://${outFile.absolutePath}"
         }
     }
 

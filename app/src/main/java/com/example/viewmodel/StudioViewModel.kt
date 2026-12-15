@@ -2,18 +2,23 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.FileProvider
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.ai.MolysAiRepository
 import com.example.data.ChatBackupManager
 import com.example.data.ChatRepository
 import com.example.data.FileAttachmentReader
 import com.example.data.SettingsRepository
 import com.example.data.local.MolysDatabase
+import com.example.data.remote.FirestoreStudioRepository
+import com.example.data.remote.FirestoreUserProfile
 import com.example.model.AppSettings
 import com.example.model.AttachedFile
 import com.example.model.ChatMessage
@@ -22,6 +27,9 @@ import com.example.model.ChatThread
 import com.example.model.ImageAttachment
 import com.example.model.VoiceOption
 import com.example.voice.VoiceController
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,11 +37,14 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
@@ -68,13 +79,14 @@ data class StudioUiState(
     val fullscreenImageUrl: String? = null
 )
 
-class StudioViewModel(application: Application) : AndroidViewModel(application) {
+class StudioViewModel(
+    private val app: Application,
+    private val cloudRepo: FirestoreStudioRepository,
+    private val currentUserId: String
+) : ViewModel() {
 
-    private val db = MolysDatabase.getInstance(application)
-    private val chatRepo = ChatRepository(db.molysDao())
-    private val settingsRepo = SettingsRepository(application)
     private val aiRepo = MolysAiRepository()
-    private val fileReader = FileAttachmentReader(application)
+    private val fileReader = FileAttachmentReader(app)
 
     private var activeRunJob: Job? = null
     private var draftBeforeVoice: String = ""
@@ -104,7 +116,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val draftFlow = MutableStateFlow(DraftState())
 
     private val voiceController = VoiceController(
-        context = application,
+        context = app,
         onPartialText = { partial ->
             val before = draftBeforeVoice.trim()
             val combined = if (before.isNotEmpty()) "$before $partial" else partial
@@ -129,13 +141,57 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     )
 
+    private val profileReadyJob: Job = viewModelScope.launch {
+        val user = Firebase.auth.currentUser
+        if (user != null && user.uid == currentUserId) {
+            cloudRepo.ensureUserProfile(user).onFailure { error ->
+                Log.e(TAG, "Failed to ensure user profile in Firestore", error)
+            }
+            migratePreAuthLocalDataIfNeeded()
+        }
+    }
+
+    private val threadsFlow = cloudRepo.observeThreads(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.e(TAG, "Failed to observe Firestore threads", error)
+            if (Firebase.auth.currentUser?.uid == currentUserId) {
+                val msg = firestoreError?.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: app.getString(R.string.cloud_sync_error)
+                draftFlow.update { it.copy(error = msg) }
+            }
+            emit(emptyList())
+        }
+
+    private val profileFlow = cloudRepo.observeProfile(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.e(TAG, "Failed to observe Firestore user profile", error)
+            if (Firebase.auth.currentUser?.uid == currentUserId) {
+                val msg = firestoreError?.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: app.getString(R.string.cloud_sync_error)
+                draftFlow.update { it.copy(error = msg) }
+            }
+            emit(null as FirestoreUserProfile?)
+        }
+
     val uiState: StateFlow<StudioUiState> = combine(
-        chatRepo.threads,
-        settingsRepo.activeThreadId,
-        settingsRepo.settings,
+        threadsFlow,
+        profileFlow,
         draftFlow
-    ) { threads, activeId, settings, local ->
+    ) { threads, profile, local ->
+        val activeId = profile?.activeThreadId?.takeIf { it.isNotBlank() }
         val resolvedActive = threads.firstOrNull { it.id == activeId }
+        val settings = AppSettings(
+            speakReplies = profile?.speakReplies ?: false,
+            voice = VoiceOption.fromId(profile?.voice)
+        )
         val q = local.query.trim().lowercase()
         val visible = if (q.isEmpty()) {
             threads
@@ -149,7 +205,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             threads = threads,
             visibleThreads = visible,
             activeThread = resolvedActive,
-            activeId = resolvedActive?.id,
+            activeId = resolvedActive?.id ?: activeId?.takeIf { threads.any { t -> t.id == activeId } },
             settings = settings,
             query = local.query,
             mode = local.mode,
@@ -176,6 +232,45 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = StudioUiState()
     )
+
+    private suspend fun migratePreAuthLocalDataIfNeeded() {
+        try {
+            val localDb = MolysDatabase.getInstance(app)
+            val localChatRepo = ChatRepository(localDb.molysDao())
+            val localThreads = localChatRepo.getAllThreadsOnce()
+            if (localThreads.isEmpty()) return
+
+            val portableThreads = withContext(Dispatchers.IO) {
+                localThreads.map { thread ->
+                    thread.copy(
+                        messages = thread.messages.map { msg ->
+                            normalizeBackupImage(msg)
+                        }
+                    )
+                }
+            }
+            val insertResult = cloudRepo.insertThreads(currentUserId, portableThreads)
+            if (insertResult.isSuccess) {
+                val localSettingsRepo = SettingsRepository(app)
+                val localActive = localSettingsRepo.activeThreadId.firstOrNull()
+                if (!localActive.isNullOrBlank()) {
+                    cloudRepo.setActiveThreadId(currentUserId, localActive)
+                }
+                val localSettings = localSettingsRepo.settings.firstOrNull()
+                if (localSettings != null && (localSettings.speakReplies || localSettings.voice != VoiceOption.NARRATOR)) {
+                    cloudRepo.updateSettings(currentUserId, localSettings)
+                }
+                localChatRepo.clearAll()
+                withContext(Dispatchers.IO) {
+                    File(app.filesDir, "generated_images").deleteRecursively()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Skipped optional local-to-cloud migration", e)
+        }
+    }
 
     fun setQuery(value: String) {
         draftFlow.update { it.copy(query = value) }
@@ -229,7 +324,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (uiState.value.busy) stopAll()
         voiceController.stopSpeaking()
         viewModelScope.launch {
-            settingsRepo.setActiveThreadId(id)
+            profileReadyJob.join()
+            cloudRepo.setActiveThreadId(currentUserId, id).onFailure { error ->
+                draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
+            }
         }
         draftFlow.update {
             it.copy(
@@ -247,7 +345,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (uiState.value.busy) stopAll()
         voiceController.stopSpeaking()
         viewModelScope.launch {
-            settingsRepo.setActiveThreadId(null)
+            profileReadyJob.join()
+            cloudRepo.setActiveThreadId(currentUserId, null).onFailure { error ->
+                draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
+            }
         }
         draftFlow.update {
             it.copy(
@@ -268,12 +369,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         draftFlow.update { it.copy(confirmDeleteId = null) }
-        if (state.activeId == id) {
+        val clearingActive = state.activeId == id
+        if (clearingActive) {
             if (state.busy) stopAll()
             voiceController.stopSpeaking()
-            viewModelScope.launch {
-                settingsRepo.setActiveThreadId(null)
-            }
             draftFlow.update {
                 it.copy(
                     draft = "",
@@ -284,9 +383,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         viewModelScope.launch {
-            val removed = chatRepo.getAllThreadsOnce().firstOrNull { it.id == id }
-            chatRepo.deleteThread(id)
-            removed?.messages?.forEach { msg -> deleteGeneratedImageIfLocal(msg.imageUrl) }
+            profileReadyJob.join()
+            if (clearingActive) {
+                cloudRepo.setActiveThreadId(currentUserId, null)
+            }
+            cloudRepo.deleteThread(currentUserId, id).onFailure { error ->
+                draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
+            }
         }
     }
 
@@ -554,8 +657,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val job = viewModelScope.launch {
-            chatRepo.saveThread(seeded)
-            settingsRepo.setActiveThreadId(threadId)
+            profileReadyJob.join()
+            cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
+                Log.w(TAG, "Failed saving initial user turn to Firestore", error)
+            }
+            cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
+                Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
+            }
 
             val brief = if (runMode == ChatMode.APP) {
                 "Build one self-contained HTML page. Start with two sentences, then one ```html fence with a complete document, inline CSS and script, and no network requests, localStorage, cookies, or external assets."
@@ -584,22 +692,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
             try {
                 if (runMode == ChatMode.PICTURE) {
-                    val outDir = File(getApplication<Application>().filesDir, "generated_images")
-                    val imageUri = aiRepo.generatePictureFileUri(outDir, content)
+                    val imageDataUrl = aiRepo.generatePictureDataUrl(content)
                     val reply = ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = "assistant",
                         content = "",
                         mode = ChatMode.PICTURE,
-                        imageUrl = imageUri,
+                        imageUrl = imageDataUrl,
                         createdAt = System.currentTimeMillis()
                     )
-                    chatRepo.saveThread(
+                    cloudRepo.saveThread(
+                        currentUserId,
                         seeded.copy(
                             updatedAt = System.currentTimeMillis(),
                             messages = seeded.messages + reply
                         )
-                    )
+                    ).onFailure { error ->
+                        draftFlow.update {
+                            it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
+                        }
+                    }
                     return@launch
                 }
 
@@ -636,12 +748,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     appTruncated = appTruncated,
                     createdAt = System.currentTimeMillis()
                 )
-                chatRepo.saveThread(
+                cloudRepo.saveThread(
+                    currentUserId,
                     seeded.copy(
                         updatedAt = System.currentTimeMillis(),
                         messages = seeded.messages + reply
                     )
-                )
+                ).onFailure { error ->
+                    draftFlow.update {
+                        it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
+                    }
+                }
 
                 if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
                     voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
@@ -676,7 +793,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             failed = true,
             createdAt = System.currentTimeMillis()
         )
-        chatRepo.saveThread(
+        cloudRepo.saveThread(
+            currentUserId,
             seeded.copy(
                 updatedAt = System.currentTimeMillis(),
                 messages = seeded.messages + failed
@@ -686,13 +804,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateVoice(voice: VoiceOption) {
         viewModelScope.launch {
-            settingsRepo.updateVoice(voice)
+            profileReadyJob.join()
+            cloudRepo.updateVoice(currentUserId, voice).onFailure { error ->
+                draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
+            }
         }
     }
 
     fun updateSpeakReplies(enabled: Boolean) {
         viewModelScope.launch {
-            settingsRepo.updateSpeakReplies(enabled)
+            profileReadyJob.join()
+            cloudRepo.updateSpeakReplies(currentUserId, enabled).onFailure { error ->
+                draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
+            }
         }
     }
 
@@ -705,10 +829,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         stopAll()
         voiceController.stopSpeaking()
         viewModelScope.launch {
-            chatRepo.clearAll()
-            settingsRepo.setActiveThreadId(null)
+            profileReadyJob.join()
+            cloudRepo.clearAll(currentUserId).onFailure { error ->
+                draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
+            }
             withContext(Dispatchers.IO) {
-                File(getApplication<Application>().filesDir, "generated_images").deleteRecursively()
+                File(app.filesDir, "generated_images").deleteRecursively()
             }
         }
         draftFlow.update {
@@ -732,7 +858,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun exportChatsToUri(uri: Uri) {
         viewModelScope.launch {
-            val threads = chatRepo.getAllThreadsOnce()
+            profileReadyJob.join()
+            val threads = cloudRepo.getThreadsOnce(currentUserId).getOrElse { uiState.value.threads }
             val count = threads.count { it.messages.isNotEmpty() }
             if (count == 0) {
                 draftFlow.update { it.copy(transferNotice = "There are no chats to export yet.") }
@@ -761,7 +888,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val json = ChatBackupManager.serialize(portableThreads, uiState.value.settings)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(json.toByteArray(StandardCharsets.UTF_8))
                     } ?: error("Could not open destination file.")
                 }
@@ -784,8 +911,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun importChatsFromUri(uri: Uri) {
         viewModelScope.launch {
             try {
+                profileReadyJob.join()
                 val text = withContext(Dispatchers.IO) {
-                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+                    val bytes = app.contentResolver.openInputStream(uri)?.use {
                         it.readBytes()
                     } ?: error("That file could not be opened.")
                     if (bytes.size > 25_000_000) {
@@ -794,49 +922,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     String(bytes, StandardCharsets.UTF_8)
                 }
                 val parsed = ChatBackupManager.parse(text)
-                val existing = chatRepo.getAllThreadsOnce()
+                val existing = cloudRepo.getThreadsOnce(currentUserId).getOrElse { uiState.value.threads }
                 val merged = ChatBackupManager.mergeThreads(existing, parsed.threads)
                 if (merged.addedCount == 0) {
                     draftFlow.update {
                         it.copy(
                             transferNotice = if (merged.skippedLimit > 0) {
-                                "Nothing was imported: this device already holds the maximum number of saved chats. Clear some first, then import again."
+                                "Nothing was imported: this account already holds the maximum number of saved chats. Clear some first, then import again."
                             } else {
-                                "Nothing was imported: those chats are already here."
+                                "Nothing was imported: those chats are already synced."
                             }
                         )
                     }
                     return@launch
                 }
-                val materializedAdded = withContext(Dispatchers.IO) {
-                    val outDir = File(getApplication<Application>().filesDir, "generated_images")
+                val cloudReadyAdded = withContext(Dispatchers.IO) {
                     merged.addedThreads.map { thread ->
                         thread.copy(
                             messages = thread.messages.map { msg ->
-                                val url = msg.imageUrl
-                                if (url != null && url.startsWith("data:", ignoreCase = true)) {
-                                    val bytes = readStoredImageBytes(url)
-                                    if (bytes != null) {
-                                        outDir.mkdirs()
-                                        val file = File(outDir, "${UUID.randomUUID()}.png")
-                                        file.writeBytes(bytes)
-                                        msg.copy(imageUrl = "file://${file.absolutePath}")
-                                    } else {
-                                        msg
-                                    }
-                                } else {
-                                    msg
-                                }
+                                normalizeBackupImage(msg)
                             }
                         )
                     }
                 }
-                chatRepo.insertThreads(materializedAdded)
+                val insertResult = cloudRepo.insertThreads(currentUserId, cloudReadyAdded)
+                if (insertResult.isFailure) {
+                    val msg = insertResult.exceptionOrNull()?.localizedMessage ?: app.getString(R.string.cloud_sync_error)
+                    draftFlow.update { it.copy(transferNotice = msg) }
+                    return@launch
+                }
                 if (uiState.value.activeId == null) {
-                    settingsRepo.setActiveThreadId(materializedAdded.firstOrNull()?.id)
+                    cloudRepo.setActiveThreadId(currentUserId, cloudReadyAdded.firstOrNull()?.id)
                 }
                 if (parsed.settings != null) {
-                    settingsRepo.updateSettings(parsed.settings)
+                    cloudRepo.updateSettings(currentUserId, parsed.settings)
                 }
                 val skipped = merged.skippedDuplicates + merged.skippedLimit
                 val plural = if (merged.addedCount == 1) "" else "s"
@@ -847,6 +966,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         transferNotice = "Imported ${merged.addedCount} chat$plural$skipNote$voiceNote"
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 draftFlow.update {
                     it.copy(
@@ -857,10 +978,49 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun normalizeBackupImage(msg: ChatMessage): ChatMessage {
+        val url = msg.imageUrl ?: return msg
+        if (url.startsWith("data:", ignoreCase = true) && url.length <= 850_000) {
+            return msg
+        }
+        val bytes = readStoredImageBytes(url) ?: return msg.copy(imageUrl = null, imageDropped = true)
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: return msg.copy(imageUrl = null, imageDropped = true)
+        return try {
+            val maxSide = 1024
+            val largest = maxOf(bitmap.width, bitmap.height)
+            val scaled = if (largest > maxSide) {
+                val ratio = maxSide.toFloat() / largest.toFloat()
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    maxOf(1, (bitmap.width * ratio).toInt()),
+                    maxOf(1, (bitmap.height * ratio).toInt()),
+                    true
+                )
+            } else {
+                bitmap
+            }
+            try {
+                val stream = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+                if (stream.size() > 550_000) {
+                    stream.reset()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 64, stream)
+                }
+                val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                msg.copy(imageUrl = "data:image/jpeg;base64,$encoded")
+            } finally {
+                if (scaled !== bitmap) scaled.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     fun saveDataUrlImageToUri(imageUrl: String, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val bytes = readStoredImageBytes(imageUrl) ?: return@launch
-            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+            app.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(bytes)
             }
         }
@@ -868,7 +1028,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveHtmlToUri(html: String, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+            app.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(html.toByteArray(StandardCharsets.UTF_8))
             }
         }
@@ -876,14 +1036,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun createShareImageIntent(imageUrl: String): Intent? {
         return runCatching {
-            val app = getApplication<Application>()
             val bytes = readStoredImageBytes(imageUrl) ?: return null
+            val isJpeg = imageUrl.startsWith("data:image/jpeg", ignoreCase = true)
+            val ext = if (isJpeg) "jpg" else "png"
+            val mime = if (isJpeg) "image/jpeg" else "image/png"
             val dir = File(app.cacheDir, "images").apply { mkdirs() }
-            val file = File(dir, "molysai-picture.png")
+            val file = File(dir, "molysai-picture.$ext")
             file.writeBytes(bytes)
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
             Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
+                type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -904,12 +1066,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             else -> null
         }
-    }
-
-    private fun deleteGeneratedImageIfLocal(imageUrl: String?) {
-        if (imageUrl == null || !imageUrl.startsWith("file://")) return
-        val path = Uri.parse(imageUrl).path ?: return
-        runCatching { File(path).delete() }
     }
 
     override fun onCleared() {

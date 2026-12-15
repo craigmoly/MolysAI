@@ -1,0 +1,173 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() <= 120 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 320)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2048)) &&
+             data.voice is string &&
+             data.voice in ['narrator', 'eve', 'ara', 'atlas', 'aurora', 'celeste'] &&
+             data.speakReplies is bool &&
+             (!('activeThreadId' in data) || (isValidId(data.activeThreadId)));
+    }
+
+    function isValidThread(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.clientUpdatedAt is int &&
+             data.clientUpdatedAt >= 0;
+    }
+
+    function isValidMessage(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.threadId) &&
+             data.role is string &&
+             data.role in ['user', 'assistant'] &&
+             data.content is string &&
+             data.content.size() <= 100000 &&
+             (!('mode' in data) || (data.mode is string && data.mode in ['ask', 'picture', 'voice', 'app'])) &&
+             (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 255)) &&
+             (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 800000)) &&
+             data.files is list &&
+             data.files.size() <= 24 &&
+             (data.files.size() == 0 || data.files[0] is map) &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 900000)) &&
+             (!('appHtml' in data) || (data.appHtml is string && data.appHtml.size() <= 400000)) &&
+             data.appTruncated is bool &&
+             data.appDropped is bool &&
+             data.imageDropped is bool &&
+             data.failed is bool &&
+             data.sources is list &&
+             data.sources.size() <= 8 &&
+             (data.sources.size() == 0 || data.sources[0] is string) &&
+             data.clientCreatedAt is int &&
+             data.clientCreatedAt >= 0;
+    }
+
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'voice', 'speakReplies', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'voice', 'speakReplies', 'activeThreadId', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'voice', 'speakReplies', 'activeThreadId', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /threads/{threadId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(threadId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(threadId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'title', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidThread(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(threadId) &&
+                         isValidThread(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'clientUpdatedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(threadId);
+      }
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(messageId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'threadId', 'role', 'content', 'files',
+                           'appTruncated', 'appDropped', 'imageDropped', 'failed',
+                           'sources', 'clientCreatedAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'threadId', 'role', 'content', 'mode',
+                           'attachmentName', 'attachmentDataUrl', 'files',
+                           'imageUrl', 'appHtml', 'appTruncated', 'appDropped',
+                           'imageDropped', 'failed', 'sources', 'clientCreatedAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidMessage(incoming()) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/threads/$(incoming().threadId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         isValidMessage(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().threadId == existing().threadId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'content', 'mode', 'attachmentName', 'attachmentDataUrl',
+                           'files', 'imageUrl', 'appHtml', 'appTruncated', 'appDropped',
+                           'imageDropped', 'failed', 'sources', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

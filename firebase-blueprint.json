@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user profile, voice preferences, and active conversation pointer.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Profile avatar URL."
+        },
+        "voice": {
+          "type": "string",
+          "enum": ["narrator", "eve", "ara", "atlas", "aurora", "celeste"],
+          "description": "Selected read-aloud voice profile."
+        },
+        "speakReplies": {
+          "type": "boolean",
+          "description": "Whether replies are automatically read aloud."
+        },
+        "activeThreadId": {
+          "type": "string",
+          "description": "Currently selected conversation ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "voice", "speakReplies", "createdAt", "updatedAt"]
+    },
+    "ChatThreadDoc": {
+      "title": "Chat Thread",
+      "description": "Conversation thread metadata owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the thread owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Conversation title."
+        },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Client epoch millisecond timestamp for display and import ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when thread was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when thread was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "title", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "ChatMessageDoc": {
+      "title": "Chat Message",
+      "description": "Individual user or assistant message belonging to a user's thread.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message owner."
+        },
+        "threadId": {
+          "type": "string",
+          "description": "Parent thread document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Message author role."
+        },
+        "content": {
+          "type": "string",
+          "description": "Text or markdown body of the message."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ask", "picture", "voice", "app"],
+          "description": "Studio mode used for this message."
+        },
+        "attachmentName": {
+          "type": "string",
+          "description": "Optional attached photo filename."
+        },
+        "attachmentDataUrl": {
+          "type": "string",
+          "description": "Optional resized JPEG data URL for attached user photo."
+        },
+        "files": {
+          "type": "array",
+          "description": "Attached text/document/zip file extracts."
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Generated picture data URL or image URL."
+        },
+        "appHtml": {
+          "type": "string",
+          "description": "Generated self-contained HTML page for App mode."
+        },
+        "appTruncated": {
+          "type": "boolean",
+          "description": "Whether generated app HTML was truncated."
+        },
+        "appDropped": {
+          "type": "boolean",
+          "description": "Whether app HTML was dropped due to size."
+        },
+        "imageDropped": {
+          "type": "boolean",
+          "description": "Whether image was dropped due to size."
+        },
+        "failed": {
+          "type": "boolean",
+          "description": "Whether assistant generation failed."
+        },
+        "sources": {
+          "type": "array",
+          "description": "Optional citation URLs."
+        },
+        "clientCreatedAt": {
+          "type": "integer",
+          "description": "Client epoch millisecond timestamp for message ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "threadId",
+        "role",
+        "content",
+        "files",
+        "appTruncated",
+        "appDropped",
+        "imageDropped",
+        "failed",
+        "sources",
+        "clientCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and studio settings isolated to the owner."
+    },
+    "/users/{userId}/threads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThreadDoc" },
+      "description": "Conversation threads owned by the authenticated user."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageDoc" },
+      "description": "Messages belonging to the authenticated user's conversation threads."
+    }
+  }
+}
