@@ -87,14 +87,9 @@ fun ComposerBar(
     val palette = LocalMolysPalette.current
     var attachMenuOpen by remember { mutableStateOf(false) }
 
-    val canSend = !attaching && if (mode == ChatMode.PICTURE) {
-        draft.trim().length >= 2
-    } else {
-        draft.trim().isNotEmpty() || pendingImage != null || pendingFiles.isNotEmpty()
-    }
+    val canSend = !attaching && (draft.trim().isNotEmpty() || pendingImage != null || pendingFiles.isNotEmpty())
 
     val placeholder = when (mode) {
-        ChatMode.PICTURE -> stringResource(R.string.placeholder_picture)
         ChatMode.VOICE -> stringResource(R.string.placeholder_voice)
         ChatMode.APP -> stringResource(R.string.placeholder_app)
         ChatMode.ASK -> stringResource(R.string.placeholder_ask)
@@ -374,25 +369,6 @@ fun ComposerBar(
                     ) {
                         Text(stringResource(R.string.cancel), color = palette.muted)
                     }
-                } else if (mode == ChatMode.PICTURE) {
-                    Row(
-                        modifier = Modifier.padding(start = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Image,
-                            contentDescription = null,
-                            tint = palette.faint,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.one_picture),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.faint
-                        )
-                    }
-                }
 
                 Spacer(modifier = Modifier.weight(1f))
 
