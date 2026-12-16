@@ -30,8 +30,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -316,16 +314,6 @@ fun ComposerBar(
                         onDismissRequest = { attachMenuOpen = false },
                         modifier = Modifier.background(palette.card2)
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.pick_photo), color = palette.foreground) },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = palette.muted)
-                            },
-                            onClick = {
-                                attachMenuOpen = false
-                                onPickPhoto()
-                            }
-                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.pick_document_zip), color = palette.foreground) },
                             leadingIcon = {
