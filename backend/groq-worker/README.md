@@ -10,13 +10,14 @@ This Worker keeps the Groq API key off Android devices and verifies Firebase Aut
 3. Copy the returned ID into `wrangler.toml`, replacing `REPLACE_WITH_KV_NAMESPACE_ID`.
 4. Open `app/google-services.json` from the Android project and copy its `project_id` value into `FIREBASE_PROJECT_ID` in `wrangler.toml`.
 5. Create a free GroqCloud account as the adult account owner, generate an API key, and keep it private. Do not put it in GitHub files, chat messages, or the APK.
-6. Set the key as a Worker secret:
+6. Groq's Services Agreement requires the account holder to be at least 18. The adult account owner must create and manage the Groq account and API key; the younger app user must not create a Groq developer account.
+7. Set the key as a Worker secret:
    `npx wrangler secret put GROQ_API_KEY`
-7. Deploy:
+8. Deploy:
    `npx wrangler deploy`
-8. Copy the deployed Worker URL (for example, `https://molysai-groq-api.<account-subdomain>.workers.dev`).
-9. In GitHub repository Settings → Secrets and variables → Actions, create `MOLYSAI_API_BASE_URL` with that Worker URL. Do not include a trailing slash.
-10. Run the **Build Android APK** workflow again.
+9. Copy the deployed Worker URL (for example, `https://molysai-groq-api.<account-subdomain>.workers.dev`).
+10. In GitHub repository Settings → Secrets and variables → Actions, create `MOLYSAI_API_BASE_URL` with that Worker URL. Do not include a trailing slash.
+11. Run the **Build Android APK** workflow again.
 
 ## Security and limits
 
