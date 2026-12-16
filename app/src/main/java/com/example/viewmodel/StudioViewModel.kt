@@ -657,7 +657,10 @@ class StudioViewModel(
         }
 
         val job = viewModelScope.launch {
-            profileReadyJob.join()
+            try {
+                // Keep startup and Firestore setup inside the guarded block so a
+                // failure cannot leave the composer stuck in its loading state.
+                profileReadyJob.join()
             cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
                 Log.w(TAG, "Failed saving initial user turn to Firestore", error)
             }
@@ -690,7 +693,6 @@ class StudioViewModel(
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
 
-            try {
                 if (runMode == ChatMode.PICTURE) {
                     val imageDataUrl = aiRepo.generatePictureDataUrl(content)
                     val reply = ChatMessage(
@@ -763,16 +765,16 @@ class StudioViewModel(
                 if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
                     voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
                 }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "MolysAI operation timed out", e)
+                saveFailedReply(seeded, runMode, "MolysAI timed out while preparing or waiting for a reply. Check your connection and try again.")
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI request timed out", e)
-                saveFailedReply(seeded, runMode, "MolysAI timed out waiting for a reply. Try again.")
             } catch (e: Exception) {
-                Log.e(TAG, "AI request failed", e)
+                Log.e(TAG, "MolysAI operation failed", e)
                 val message = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Something did not go through."
-                saveFailedReply(seeded, runMode, message)
+                    ?: e.javaClass.simpleName.ifBlank { "Unknown error" }
+                saveFailedReply(seeded, runMode, "MolysAI error: $message")
             } finally {
                 if (activeRunJob === coroutineContext[Job]) {
                     activeRunJob = null
