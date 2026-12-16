@@ -11,6 +11,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val apiBaseUrl = providers.gradleProperty("molysaiApiBaseUrl").orElse("").get()
+        buildConfigField("String", "MOLYSAI_API_BASE_URL", "\"${apiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         applicationId = "com.aistudio.molysai.qxkrmp"
         minSdk = 26
         targetSdk = 36
@@ -72,7 +74,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.ai)
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.appcheck.playintegrity)
