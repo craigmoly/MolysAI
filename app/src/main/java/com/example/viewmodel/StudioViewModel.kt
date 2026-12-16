@@ -695,7 +695,7 @@ class StudioViewModel(
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
 
-                if (runMode == ChatMode.PICTURE) {
+            if (runMode == ChatMode.PICTURE) {
                     val imageDataUrl = aiRepo.generatePictureDataUrl(content)
                     val reply = ChatMessage(
                         id = UUID.randomUUID().toString(),
