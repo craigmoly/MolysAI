@@ -660,13 +660,15 @@ class StudioViewModel(
             try {
                 // Keep startup and Firestore setup inside the guarded block so a
                 // failure cannot leave the composer stuck in its loading state.
-                profileReadyJob.join()
-            cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
-                Log.w(TAG, "Failed saving initial user turn to Firestore", error)
-            }
-            cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
-                Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
-            }
+                kotlinx.coroutines.withTimeout(20_000L) {
+                    profileReadyJob.join()
+                    cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
+                        Log.w(TAG, "Failed saving initial user turn to Firestore", error)
+                    }
+                    cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
+                        Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
+                    }
+                }
 
             val brief = if (runMode == ChatMode.APP) {
                 "Build one self-contained HTML page. Start with two sentences, then one ```html fence with a complete document, inline CSS and script, and no network requests, localStorage, cookies, or external assets."
