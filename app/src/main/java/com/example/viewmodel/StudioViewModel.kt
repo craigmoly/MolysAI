@@ -546,22 +546,6 @@ class StudioViewModel(
         val currentMode = state.mode
         val active = state.activeThread
 
-        if (currentMode == ChatMode.PICTURE) {
-            if (content.length < 2) {
-                draftFlow.update { it.copy(error = "Describe the picture first.") }
-                return
-            }
-            val base = editBaseThread(active, state.editId)
-            runTurn(
-                base = base,
-                content = content,
-                attachment = null,
-                files = emptyList(),
-                fromVoice = false,
-                runMode = ChatMode.PICTURE
-            )
-            return
-        }
 
         if (content.isEmpty() && currentMode == ChatMode.APP && state.pendingFiles.isNotEmpty()) {
             content = "Build a working app from these files."
@@ -695,29 +679,6 @@ class StudioViewModel(
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
 
-            if (runMode == ChatMode.PICTURE) {
-                    val imageDataUrl = aiRepo.generatePictureDataUrl(content)
-                    val reply = ChatMessage(
-                        id = UUID.randomUUID().toString(),
-                        role = "assistant",
-                        content = "",
-                        mode = ChatMode.PICTURE,
-                        imageUrl = imageDataUrl,
-                        createdAt = System.currentTimeMillis()
-                    )
-                    cloudRepo.saveThread(
-                        currentUserId,
-                        seeded.copy(
-                            updatedAt = System.currentTimeMillis(),
-                            messages = seeded.messages + reply
-                        )
-                    ).onFailure { error ->
-                        draftFlow.update {
-                            it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
-                        }
-                    }
-                    return@launch
-                }
 
                 val usableHistory = seeded.messages.dropLast(1).filterIndexed { index, msg ->
                     if (msg.failed) return@filterIndexed false
