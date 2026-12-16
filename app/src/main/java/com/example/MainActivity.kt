@@ -32,8 +32,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Configure Firebase App Check with launch intent before any UI or ViewModels.
-        configureAppCheck(this, intent)
+        // Configure Play Integrity App Check before any UI or ViewModels.
+        configureAppCheck(this)
 
         enableEdgeToEdge()
         setContent {
