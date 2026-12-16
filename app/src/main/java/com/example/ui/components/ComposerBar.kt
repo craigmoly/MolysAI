@@ -357,6 +357,7 @@ fun ComposerBar(
                     ) {
                         Text(stringResource(R.string.cancel), color = palette.muted)
                     }
+                }
 
                 Spacer(modifier = Modifier.weight(1f))
 
