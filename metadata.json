@@ -1,6 +1,8 @@
 {
   "name": "MolysAI",
-  "description": "AI chat studio with Ask, Picture, Voice, and App modes.",
+  "description": "AI chat studio with Ask, Voice, and App modes, powered by a secure Groq gateway.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GROQ_API"
+  ]
 }
