@@ -101,7 +101,7 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["ask", "picture", "voice", "app"],
+          "enum": ["ask", "legacy-picture", "voice", "app"],
           "description": "Studio mode used for this message."
         },
         "attachmentName": {
