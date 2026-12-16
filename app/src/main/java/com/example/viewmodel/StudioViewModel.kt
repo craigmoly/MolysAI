@@ -422,7 +422,7 @@ class StudioViewModel(
             val notices = mutableListOf<String>()
             var nextImage = state.pendingImage
             var nextFiles = state.pendingFiles
-            var nextMode: ChatMode? = if (state.mode == ChatMode.PICTURE) ChatMode.ASK else null
+            var nextMode: ChatMode? = null
             var imageCount = 0
 
             for (uri in uris) {
