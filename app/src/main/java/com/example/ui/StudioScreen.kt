@@ -725,7 +725,6 @@ private fun StudioMainPane(
                     if (state.busy) {
                         item(key = "working_stream") {
                             if (state.workingText.isNotBlank() &&
-                                state.busyMode != ChatMode.PICTURE &&
                                 state.busyMode != ChatMode.APP &&
                                 state.workingText != "Working"
                             ) {
