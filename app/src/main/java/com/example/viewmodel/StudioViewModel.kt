@@ -1068,7 +1068,7 @@ class StudioViewModel(
                 val reply = messages[i]
                 if (reply.role != "assistant") break
                 if (reply.mode != null) return reply.mode
-                if (!reply.imageUrl.isNullOrEmpty() || reply.imageDropped) return ChatMode.PICTURE
+                if (!reply.imageUrl.isNullOrEmpty() || reply.imageDropped) return ChatMode.ASK
                 if (!reply.appHtml.isNullOrEmpty() || reply.appTruncated || reply.appDropped) return ChatMode.APP
                 break
             }
