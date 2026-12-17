@@ -76,10 +76,136 @@ async function checkLimit(kv, uidHash, bucket, limit, seconds) {
   return true;
 }
 
+
+async function uidHashFor(uid) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(uid));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function firebaseClaims(request, env) {
+  if (!env.FIREBASE_PROJECT_ID) throw new Error("Firebase is not configured");
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i);
+  if (!match) throw new Error("Sign-in required");
+  return verifyFirebaseToken(match[1], env.FIREBASE_PROJECT_ID);
+}
+async function githubCryptoKey(secret) {
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function encryptGithubRecord(record, secret) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await githubCryptoKey(secret);
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(record)));
+  const bytes = new Uint8Array(iv.length + cipher.byteLength);
+  bytes.set(iv);
+  bytes.set(new Uint8Array(cipher), iv.length);
+  return btoa(String.fromCharCode(...bytes));
+}
+async function decryptGithubRecord(value, secret) {
+  const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  const iv = bytes.slice(0, 12);
+  const cipher = bytes.slice(12);
+  const key = await githubCryptoKey(secret);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function githubStart(request, env) {
+  if (!env.GITHUB_CLIENT_ID || !env.RATE_LIMITS) return json({ error: "GitHub connector is not configured" }, 503);
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { return json({ error: error.message }, 401); }
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
+  const uidHash = await uidHashFor(claims.sub);
+  await env.RATE_LIMITS.put("gh:state:" + state, JSON.stringify({ uidHash }), { expirationTtl: 600 });
+  const callback = new URL("/connect/github/callback", request.url).toString();
+  const authorize = new URL("https://github.com/login/oauth/authorize");
+  authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
+  authorize.searchParams.set("redirect_uri", callback);
+  authorize.searchParams.set("state", state);
+  authorize.searchParams.set("allow_signup", "false");
+  return json({ authorization_url: authorize.toString() });
+}
+async function githubCallback(request, env) {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (!code || !state || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET ||
+      !env.GITHUB_TOKEN_ENCRYPTION_KEY || !env.RATE_LIMITS) {
+    return new Response("GitHub connection could not be completed. Return to MolysAI and try again.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+  const stateKey = "gh:state:" + state;
+  const stateText = await env.RATE_LIMITS.get(stateKey);
+  await env.RATE_LIMITS.delete(stateKey);
+  if (!stateText) return new Response("This GitHub sign-in link has expired. Return to MolysAI and try again.", { status: 400 });
+  let stateData;
+  try { stateData = JSON.parse(stateText); } catch { return new Response("Invalid sign-in state.", { status: 400 }); }
+  let tokenResponse;
+  try {
+    tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { "Accept": "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: new URL("/connect/github/callback", request.url).toString(), state })
+    });
+  } catch {
+    return new Response("GitHub could not be reached. Return to MolysAI and try again.", { status: 502 });
+  }
+  const tokenData = await tokenResponse.json().catch(() => ({}));
+  if (!tokenResponse.ok || !tokenData.access_token || tokenData.error) {
+    return new Response("GitHub authorisation failed. Return to MolysAI and try again.", { status: 400 });
+  }
+  let userResponse;
+  try {
+    userResponse = await fetch("https://api.github.com/user", {
+      headers: { "Authorization": "Bearer " + tokenData.access_token, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "MolysAI-Connector" }
+    });
+  } catch {
+    return new Response("Could not verify the GitHub account.", { status: 502 });
+  }
+  const user = await userResponse.json().catch(() => ({}));
+  if (!userResponse.ok || !user.login) return new Response("Could not verify the GitHub account.", { status: 502 });
+  const encrypted = await encryptGithubRecord({
+    access_token: tokenData.access_token,
+    login: user.login,
+    scopes: tokenData.scope || "",
+    connected_at: new Date().toISOString()
+  }, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+  await env.RATE_LIMITS.put("gh:token:" + stateData.uidHash, encrypted);
+  return new Response('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MolysAI connected</title></head><body style="font-family:system-ui;padding:32px;text-align:center"><h2>GitHub connected</h2><p>You can return to MolysAI now.</p><a href="molysai://github/callback?connected=1">Return to MolysAI</a></body></html>', {
+    status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+async function githubStatus(request, env) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { return json({ error: error.message }, 401); }
+  if (!env.GITHUB_TOKEN_ENCRYPTION_KEY || !env.RATE_LIMITS) return json({ connected: false });
+  const uidHash = await uidHashFor(claims.sub);
+  const stored = await env.RATE_LIMITS.get("gh:token:" + uidHash);
+  if (!stored) return json({ connected: false });
+  try {
+    const record = await decryptGithubRecord(stored, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+    return json({ connected: true, login: record.login, scopes: record.scopes, connected_at: record.connected_at });
+  } catch {
+    await env.RATE_LIMITS.delete("gh:token:" + uidHash);
+    return json({ connected: false });
+  }
+}
+async function githubDisconnect(request, env) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { return json({ error: error.message }, 401); }
+  const uidHash = await uidHashFor(claims.sub);
+  if (env.RATE_LIMITS) await env.RATE_LIMITS.delete("gh:token:" + uidHash);
+  return json({ disconnected: true });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
     const url = new URL(request.url);
+    if (url.pathname === "/connect/github/start" && request.method === "GET") return githubStart(request, env);
+    if (url.pathname === "/connect/github/callback" && request.method === "GET") return githubCallback(request, env);
+    if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
+    if (url.pathname === "/connect/github/disconnect" && request.method === "POST") return githubDisconnect(request, env);
     if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") {
       return json({ error: { message: "Not found" } }, 404);
     }
