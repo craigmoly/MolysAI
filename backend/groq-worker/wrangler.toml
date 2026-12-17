@@ -1,4 +1,4 @@
-name = "molysai-groq-api"
+name = "molysai-api"
 main = "src/index.js"
 compatibility_date = "2026-12-16"
 
