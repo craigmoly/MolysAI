@@ -147,8 +147,14 @@ class StudioViewModel(
             cloudRepo.ensureUserProfile(user).onFailure { error ->
                 Log.e(TAG, "Failed to ensure user profile in Firestore", error)
             }
-            migratePreAuthLocalDataIfNeeded()
         }
+    }
+
+    // Migrate optional local chat history in the background so it cannot delay
+    // sending a new message or other actions that only need the profile ready.
+    private val localMigrationJob: Job = viewModelScope.launch {
+        profileReadyJob.join()
+        migratePreAuthLocalDataIfNeeded()
     }
 
     private val threadsFlow = cloudRepo.observeThreads(currentUserId)
