@@ -1,6 +1,6 @@
 # MolysAI (Android)
 
-MolysAI is an Android AI chat studio built with Kotlin, Jetpack Compose, Firebase Authentication (Google Sign-In), Cloud Firestore, and a secure Groq API gateway.
+MolysAI is an Android AI chat studio built with Kotlin, Jetpack Compose, Firebase Authentication (Google Sign-In), Cloud Firestore, and a secure OpenAI API gateway.
 
 ## Features
 
@@ -10,11 +10,11 @@ MolysAI is an Android AI chat studio built with Kotlin, Jetpack Compose, Firebas
 - **App mode**: Creates self-contained HTML/CSS/JavaScript pages in a sandboxed, network-isolated WebView.
 - **Chat backup**: JSON export and import.
 
-Gemini and Picture generation have been removed. Photo analysis is not currently supported by the Groq text endpoint. Older saved picture messages remain visible in existing chat history.
+Gemini and Picture generation have been removed. Photo analysis is not currently supported by the OpenAI text endpoint. Older saved picture messages remain visible in existing chat history.
 
 ## Build
 
-The Android build requires the deployed Groq gateway URL:
+The Android build requires the deployed OpenAI gateway URL:
 
 ```bash
 ./gradlew assembleDebug -PmolysaiApiBaseUrl="https://YOUR-WORKER-URL"
@@ -30,13 +30,13 @@ The Android build requires the deployed Groq gateway URL:
 
 Firestore remains the chat-history store. Firebase AI Logic is no longer used.
 
-## Secure Groq gateway
+## Secure OpenAI gateway
 
-The Android app sends Firebase ID tokens to a Cloudflare Worker. The Worker verifies the token and calls Groq. The Groq API key is stored as a Cloudflare Worker secret and is never included in the APK or repository.
+The Android app sends Firebase ID tokens to a Cloudflare Worker. The Worker verifies the token and calls OpenAI. The OpenAI API key is stored as a Cloudflare Worker secret and is never included in the APK or repository.
 
 Follow [backend/groq-worker/README.md](backend/groq-worker/README.md) to configure the Worker. Once deployed, add its URL as the GitHub Actions secret `MOLYSAI_API_BASE_URL`. The APK workflow validates this secret, runs unit tests and lint, then builds debug and release APKs.
 
-Groq Free plan quotas are shared at the provider-organisation level and can change. The Worker also applies per-user request limits. This is a limited free service, not unlimited use. Do not upgrade to a paid plan or add a payment method for this setup.
+OpenAI API usage may incur charges and is not automatically free. The Worker applies per-user request limits, but those limits are not a guaranteed billing cap. The account owner should review usage and billing settings.
 
 ## Signing note
 
