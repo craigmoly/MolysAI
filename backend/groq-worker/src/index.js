@@ -87,7 +87,7 @@ export default {
       return json({ error: { message: "AI service configuration is incomplete" } }, 503);
     }
     const authorization = request.headers.get("Authorization") || "";
-    const tokenMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+    const tokenMatch = authorization.match(/^Bearer\s+(.+)$/i);
     if (!tokenMatch) return json({ error: { message: "Sign-in required" } }, 401);
 
     let claims;
