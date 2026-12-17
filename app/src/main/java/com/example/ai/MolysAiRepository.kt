@@ -37,7 +37,7 @@ class MolysAiRepository {
     ): String {
         if (latestImage != null) throw IllegalStateException("Photo analysis is temporarily unavailable with the Groq text service. You can still attach documents and text files.")
         val baseUrl = BuildConfig.MOLYSAI_API_BASE_URL.trim().trimEnd('/')
-        if (baseUrl.isBlank()) throw IllegalStateException("The MolysAI AI service has not been connected yet. The app maintainer must finish the secure Groq service setup.")
+        if (baseUrl.isBlank()) throw IllegalStateException("The MolysAI AI service has not been connected yet. The app maintainer must finish the secure OpenAI service setup.")
         val user = Firebase.auth.currentUser ?: throw IllegalStateException("Please sign in again before sending a message.")
         val idToken = suspendCoroutine<String> { continuation ->
             user.getIdToken(false)
@@ -81,7 +81,7 @@ class MolysAiRepository {
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    Log.w(TAG, "Groq gateway returned HTTP $status")
+                    Log.w(TAG, "OpenAI gateway returned HTTP $status")
                     val message = when (status) {
                         401, 403 -> "Your sign-in could not be verified. Please sign out and sign in again."
                         429 -> "MolysAI has reached its current free usage limit. Please try again later."
