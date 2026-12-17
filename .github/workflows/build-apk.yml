@@ -106,7 +106,7 @@ jobs:
           MOLYSAI_API_BASE_URL: ${{ secrets.MOLYSAI_API_BASE_URL || 'https://molysai-api.craigmoly.workers.dev' }}
         run: |
           if [ -z "$MOLYSAI_API_BASE_URL" ]; then
-            echo "::error::Missing repository secret MOLYSAI_API_BASE_URL. Deploy backend/groq-worker first, then add its URL in GitHub Actions secrets."
+            echo "::error::Missing repository secret MOLYSAI_API_BASE_URL. Deploy the Cloudflare OpenAI Worker first, then add its URL in GitHub Actions secrets."
             exit 1
           fi
           ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease -PmolysaiApiBaseUrl="$MOLYSAI_API_BASE_URL"
