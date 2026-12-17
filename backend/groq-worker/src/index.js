@@ -83,7 +83,7 @@ async function uidHashFor(uid) {
 }
 async function firebaseClaims(request, env) {
   if (!env.FIREBASE_PROJECT_ID) throw new Error("Firebase is not configured");
-  const match = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i);
+  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
   if (!match) throw new Error("Sign-in required");
   return verifyFirebaseToken(match[1], env.FIREBASE_PROJECT_ID);
 }
