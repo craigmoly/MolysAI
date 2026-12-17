@@ -103,7 +103,7 @@ jobs:
 
       - name: Run unit tests, lint, and build APKs
         env:
-          MOLYSAI_API_BASE_URL: ${{ secrets.MOLYSAI_API_BASE_URL }}
+          MOLYSAI_API_BASE_URL: ${{ secrets.MOLYSAI_API_BASE_URL || 'https://molysai-api.craigmoly.workers.dev' }}
         run: |
           if [ -z "$MOLYSAI_API_BASE_URL" ]; then
             echo "::error::Missing repository secret MOLYSAI_API_BASE_URL. Deploy backend/groq-worker first, then add its URL in GitHub Actions secrets."
