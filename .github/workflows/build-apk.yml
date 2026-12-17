@@ -1,9 +1,6 @@
 name: Build Android APK
 
 on:
-  pull_request:
-    branches:
-      - main
   push:
     branches:
       - main
@@ -101,15 +98,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests, lint, and build APKs
-        env:
-          MOLYSAI_API_BASE_URL: ${{ secrets.MOLYSAI_API_BASE_URL || 'https://molysai-api.craigmoly.workers.dev' }}
-        run: |
-          if [ -z "$MOLYSAI_API_BASE_URL" ]; then
-            echo "::error::Missing repository secret MOLYSAI_API_BASE_URL. Deploy the Cloudflare OpenAI Worker first, then add its URL in GitHub Actions secrets."
-            exit 1
-          fi
-          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease -PmolysaiApiBaseUrl="$MOLYSAI_API_BASE_URL"
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Run Android lint
+        run: ./gradlew lintDebug
+
+      - name: Build debug and release APKs
+        run: ./gradlew assembleDebug assembleRelease
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.model.AiProvider
 import com.example.model.AppSettings
 import com.example.model.VoiceOption
 import com.example.ui.theme.LocalMolysPalette
@@ -57,6 +58,7 @@ import com.example.ui.theme.LocalMolysPalette
 @Composable
 fun SettingsDialog(
     settings: AppSettings,
+    cloudflareConfigured: Boolean,
     userDisplayName: String?,
     userEmail: String?,
     busy: Boolean,
@@ -64,17 +66,18 @@ fun SettingsDialog(
     listening: Boolean,
     confirmClear: Boolean,
     transferNotice: String?,
+    onAiProviderSelected: (AiProvider) -> Unit,
     onVoiceSelected: (VoiceOption) -> Unit,
     onSpeakRepliesChanged: (Boolean) -> Unit,
     onExportChats: () -> Unit,
     onImportChats: () -> Unit,
-    onOpenConnectors: () -> Unit,
     onClearAll: () -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalMolysPalette.current
     var voiceMenuExpanded by remember { mutableStateOf(false) }
+    var providerMenuExpanded by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -193,28 +196,88 @@ fun SettingsDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Box(
+            Text(
+                text = stringResource(R.string.ai_engine_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.foreground
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Box {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                        .clickable { providerMenuExpanded = true }
+                        .padding(horizontal = 12.dp)
+                        .testTag("ai_provider_selector_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = settings.aiProvider.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.foreground
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = null,
+                        tint = palette.muted
+                    )
+                }
+                DropdownMenu(
+                    expanded = providerMenuExpanded,
+                    onDismissRequest = { providerMenuExpanded = false },
+                    modifier = Modifier.background(palette.card2)
+                ) {
+                    AiProvider.entries.forEach { provider ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = provider.label,
+                                    color = if (provider == settings.aiProvider) palette.accent else palette.foreground
+                                )
+                            },
+                            onClick = {
+                                providerMenuExpanded = false
+                                onAiProviderSelected(provider)
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                    .padding(12.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.ai_service_description),
+                    text = if (settings.aiProvider == AiProvider.CLOUDFLARE) {
+                        stringResource(R.string.cloudflare_description)
+                    } else {
+                        stringResource(R.string.ai_service_description)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.muted
                 )
-            }
-
-            OutlinedButton(
-                onClick = onOpenConnectors,
-                shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                Text("Connectors · Manage connected services and permissions")
+                if (settings.aiProvider == AiProvider.CLOUDFLARE) {
+                    Text(
+                        text = if (cloudflareConfigured) {
+                            stringResource(R.string.cloudflare_status_ready)
+                        } else {
+                            stringResource(R.string.cloudflare_status_missing)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (cloudflareConfigured) palette.accent else palette.danger
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

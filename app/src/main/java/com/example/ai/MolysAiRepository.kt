@@ -1,108 +1,277 @@
 package com.example.ai
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.Log
-import com.example.BuildConfig
+import com.example.model.AiProvider
 import com.example.model.ChatMessage
 import com.example.model.ImageAttachment
 import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
 
 private const val TAG = "MolysAiRepo"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val IMAGE_TIMEOUT_MS = 60_000L
 
-data class AppExtraction(val note: String, val html: String, val truncated: Boolean)
+private val TRANSIENT_STATUS_RE = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_STATUS_RE = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 
-class MolysAiRepository {
-    private val systemPrompt = "You are MolysAI, the assistant in the MolysAI studio. Be precise, calm, and direct. Do not claim to be another product. Use markdown when it helps. If unsure, say so. Match the user's language. Answer fully when needed."
+data class AppExtraction(
+    val note: String,
+    val html: String,
+    val truncated: Boolean
+)
+
+class MolysAiRepository(
+    private val cloudflareClient: CloudflareAiClient = CloudflareAiClient()
+) {
+
+    fun isCloudflareConfigured(): Boolean = cloudflareClient.isConfigured()
+
+    private val systemPrompt = content("system") {
+        text(
+            "You are MolysAI, the assistant in the MolysAI studio. Be precise, calm, and direct. " +
+                "Do not claim to be another product. Use markdown when it helps. " +
+                "If you are unsure, say so. Match the user's language. " +
+                "Answer fully when the question needs it."
+        )
+    }
+
+    private fun buildTextModel(
+        modelName: String,
+        level: ThinkingLevel,
+        maxTokens: Int
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            maxOutputTokens = maxTokens
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
+            }
+        },
+        systemInstruction = systemPrompt
+    )
+
+    private val primaryChatModel by lazy {
+        buildTextModel("gemini-4-hydrogen", ThinkingLevel.LOW, maxTokens = 4096)
+    }
+
+    private val fallbackChatModel by lazy {
+        buildTextModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, maxTokens = 4096)
+    }
+
+    private val primaryAppModel by lazy {
+        buildTextModel("gemini-4-hydrogen", ThinkingLevel.LOW, maxTokens = 8192)
+    }
+
+    private val fallbackAppModel by lazy {
+        buildTextModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, maxTokens = 8192)
+    }
+
+    private val imageGenModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-nano-banana-2.1",
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
+    }
+
+    private fun isTransientFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val msg = e.message.orEmpty().lowercase()
+            if ("app check" in msg || NON_TRANSIENT_STATUS_RE.containsMatchIn(msg)) {
+                return false
+            }
+            return TRANSIENT_STATUS_RE.containsMatchIn(msg) ||
+                TRANSIENT_PHRASES.any { phrase -> phrase in msg }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
 
     suspend fun streamReply(
         historyMessages: List<ChatMessage>,
         latestPromptText: String,
         latestImage: ImageAttachment?,
         isAppMode: Boolean,
+        provider: AiProvider = AiProvider.FIREBASE,
         onAccumulatedText: (String) -> Unit
     ): String {
-        if (latestImage != null) throw IllegalStateException("Photo analysis is not currently supported by the OpenAI text service. You can still attach documents and text files.")
-        val baseUrl = BuildConfig.MOLYSAI_API_BASE_URL.trim().trimEnd('/')
-        if (baseUrl.isBlank()) throw IllegalStateException("The MolysAI AI service has not been connected yet. The app maintainer must finish the secure OpenAI service setup.")
-        val user = Firebase.auth.currentUser ?: throw IllegalStateException("Please sign in again before sending a message.")
-        val idToken = suspendCoroutine<String> { continuation ->
-            user.getIdToken(false)
-                .addOnSuccessListener { result ->
-                    val token = result.token
-                    if (token.isNullOrBlank()) continuation.resumeWithException(IllegalStateException("Could not verify your sign-in. Please sign in again."))
-                    else continuation.resume(token)
+        if (provider == AiProvider.CLOUDFLARE) {
+            return cloudflareClient.streamReply(
+                historyMessages = historyMessages,
+                latestPromptText = latestPromptText,
+                latestImage = latestImage,
+                isAppMode = isAppMode,
+                onAccumulatedText = onAccumulatedText
+            )
+        }
+        val historyContent = historyMessages.map { msg ->
+            val role = if (msg.role == "user") "user" else "model"
+            val text = when {
+                msg.role == "assistant" && (msg.appHtml != null || msg.appTruncated || msg.appDropped) -> {
+                    val note = extractAppHtml(msg.content).note
+                    listOf(note, "[App preview omitted from history.]")
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
                 }
-                .addOnFailureListener { continuation.resumeWithException(it) }
+                msg.role == "assistant" && (msg.imageUrl != null || msg.imageDropped) -> {
+                    "[Picture omitted from history.]"
+                }
+                else -> msg.content.ifBlank { " " }
+            }
+            content(role) { text(text) }
         }
 
-        val messages = buildJsonArray {
-            add(buildJsonObject {
-                put("role", "system")
-                put("content", if (isAppMode) "$systemPrompt Build one self-contained HTML page when asked to make an app. Put the complete document in one html code fence, with inline CSS and JavaScript. Do not use network requests or external assets." else systemPrompt)
-            })
-            historyMessages.takeLast(18).forEach { message ->
-                val role = if (message.role == "assistant") "assistant" else "user"
-                val text = when {
-                    message.role == "assistant" && (message.appHtml != null || message.appTruncated || message.appDropped) -> extractAppHtml(message.content).note + "\n[App preview omitted from history.]"
-                    message.role == "assistant" && (message.imageUrl != null || message.imageDropped) -> "[Older generated picture omitted from chat history.]"
-                    else -> message.content.ifBlank { " " }
-                }
-                add(buildJsonObject { put("role", role); put("content", text) })
+        val bitmap = latestImage?.dataUrl?.let { decodeDataUrl(it) }
+        val userTurn: Content = content("user") {
+            if (bitmap != null) {
+                image(bitmap)
             }
-            add(buildJsonObject { put("role", "user"); put("content", latestPromptText.ifBlank { "Please help me." }) })
+            text(latestPromptText.ifBlank { "What is in this image?" })
         }
-        val body = buildJsonObject { put("messages", messages) }.toString()
-        val response = withContext(Dispatchers.IO) {
-            val connection = URL("$baseUrl/v1/chat/completions").openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 75_000
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("Accept", "application/json")
-                connection.setRequestProperty("Authorization", "Bearer $idToken")
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299) {
-                    Log.w(TAG, "OpenAI gateway returned HTTP $status")
-                    val message = when (status) {
-                        401, 403 -> "Your sign-in could not be verified. Please sign out and sign in again."
-                        429 -> "MolysAI has reached its current free usage limit. Please try again later."
-                        502, 503, 504 -> "The AI service is temporarily unavailable. Please try again shortly."
-                        else -> "MolysAI could not get a reply (HTTP $status). Please try again."
+
+        val primary = if (isAppMode) primaryAppModel else primaryChatModel
+        val fallback = if (isAppMode) fallbackAppModel else fallbackChatModel
+
+        try {
+            val output = runWithFallback(primary, fallback) { model ->
+                val sb = StringBuilder()
+                val chat = model.startChat(history = historyContent)
+                chat.sendMessageStream(userTurn).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        sb.append(delta)
+                        onAccumulatedText(sb.toString())
                     }
-                    throw IllegalStateException(message)
                 }
-                text
-            } finally { connection.disconnect() }
+                sb.toString()
+            }
+            val trimmed = output.trim()
+            if (trimmed.isEmpty()) {
+                throw IllegalStateException("MolysAI returned an empty reply.")
+            }
+            return trimmed
+        } finally {
+            bitmap?.recycle()
         }
-        val answer = runCatching {
-            Json.parseToJsonElement(response).jsonObject["choices"]!!.jsonArray.first()
-                .jsonObject["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
-        }.getOrElse {
-            Log.e(TAG, "The AI gateway returned an unreadable response", it)
-            throw IllegalStateException("MolysAI received an unreadable reply. Please try again.")
-        }.trim()
-        if (answer.isBlank()) throw IllegalStateException("MolysAI returned an empty reply. Please try again.")
-        onAccumulatedText(answer)
-        return answer
+    }
+
+    suspend fun generatePictureDataUrl(
+        prompt: String,
+        provider: AiProvider = AiProvider.FIREBASE
+    ): String {
+        if (provider == AiProvider.CLOUDFLARE) {
+            return cloudflareClient.generatePictureDataUrl(prompt)
+        }
+        val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
+            val response = imageGenModel.generateContent(prompt)
+            val part = response.candidates.firstOrNull()
+                ?.content?.parts?.filterIsInstance<ImagePart>()
+                ?.firstOrNull()
+            part?.image
+        } ?: throw IllegalStateException("Picture came back empty.")
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val maxSide = 1024
+                val largest = maxOf(bitmap.width, bitmap.height)
+                val scaled = if (largest > maxSide) {
+                    val ratio = maxSide.toFloat() / largest.toFloat()
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        maxOf(1, (bitmap.width * ratio).toInt()),
+                        maxOf(1, (bitmap.height * ratio).toInt()),
+                        true
+                    )
+                } else {
+                    bitmap
+                }
+                try {
+                    val stream = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 86, stream)
+                    if (stream.size() > 550_000) {
+                        stream.reset()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 74, stream)
+                    }
+                    if (stream.size() > 550_000) {
+                        stream.reset()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 60, stream)
+                    }
+                    val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                    "data:image/jpeg;base64,$encoded"
+                } finally {
+                    if (scaled !== bitmap) scaled.recycle()
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun decodeDataUrl(dataUrl: String): Bitmap? {
+        val idx = dataUrl.indexOf(',')
+        if (idx < 0) return null
+        return runCatching {
+            val raw = Base64.decode(dataUrl.substring(idx + 1), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(raw, 0, raw.size)
+        }.getOrNull()
     }
 
     companion object {

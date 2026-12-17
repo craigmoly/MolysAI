@@ -1,8 +1,6 @@
 {
   "name": "MolysAI",
-  "description": "AI chat studio with Ask, Voice, and App modes, powered by a secure OpenAI gateway.",
+  "description": "AI chat studio with Ask, Picture, Voice, and App modes.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_OPENAI_API"
-  ]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

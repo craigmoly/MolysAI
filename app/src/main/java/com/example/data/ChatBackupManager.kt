@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.AiProvider
 import com.example.model.AppSettings
 import com.example.model.AttachedFile
 import com.example.model.ChatMessage
@@ -103,6 +104,7 @@ object ChatBackupManager {
             JSONObject().apply {
                 put("speakReplies", settings.speakReplies)
                 put("voice", settings.voice.id)
+                put("aiProvider", settings.aiProvider.id)
             }
         )
         return root.toString(2)
@@ -146,7 +148,8 @@ object ChatBackupManager {
         val settings = if (settingsObj != null) {
             AppSettings(
                 speakReplies = settingsObj.optBoolean("speakReplies", false),
-                voice = VoiceOption.fromId(settingsObj.opt("voice") as? String)
+                voice = VoiceOption.fromId(settingsObj.opt("voice") as? String),
+                aiProvider = AiProvider.fromId(settingsObj.opt("aiProvider") as? String)
             )
         } else {
             null

@@ -27,14 +27,13 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,9 +52,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -63,10 +59,6 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.ui.components.MolysMark
 import com.example.ui.theme.LocalMolysPalette
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -80,10 +72,6 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
-    var isRegistering by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -155,6 +143,7 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ModePill(icon = Icons.AutoMirrored.Filled.Chat, label = "Ask")
+                ModePill(icon = Icons.Filled.Image, label = "Picture")
                 ModePill(icon = Icons.Filled.GraphicEq, label = "Voice")
                 ModePill(icon = Icons.Filled.Code, label = "App")
             }
@@ -168,12 +157,6 @@ fun AuthScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = if (isRegistering) "Create your free account" else "Sign in to MolysAI",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.foreground
-                )
-
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = errorMessage.orEmpty(),
@@ -181,115 +164,6 @@ fun AuthScreen(
                         color = palette.danger,
                         modifier = Modifier.testTag("auth_error_text")
                     )
-                }
-
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; errorMessage = null },
-                    label = { Text("Email address") },
-                    singleLine = true,
-                    enabled = !isLoading,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth().testTag("email_input")
-                )
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; errorMessage = null },
-                    label = { Text("Password") },
-                    singleLine = true,
-                    enabled = !isLoading,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth().testTag("password_input")
-                )
-
-                if (isRegistering) {
-                    OutlinedTextField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it; errorMessage = null },
-                        label = { Text("Confirm password") },
-                        singleLine = true,
-                        enabled = !isLoading,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth().testTag("confirm_password_input")
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        val cleanEmail = email.trim()
-                        when {
-                            cleanEmail.isBlank() || !cleanEmail.contains("@") ->
-                                errorMessage = "Enter a valid email address."
-                            password.length < 6 ->
-                                errorMessage = "Password must be at least 6 characters."
-                            isRegistering && password != confirmPassword ->
-                                errorMessage = "The passwords do not match."
-                            else -> {
-                                isLoading = true
-                                scope.launch {
-                                    try {
-                                        if (isRegistering) {
-                                            Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
-                                        } else {
-                                            Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
-                                        }
-                                        onAuthSuccess()
-                                    } catch (e: Exception) {
-                                        errorMessage = e.localizedMessage ?: "Authentication failed. Please try again."
-                                    } finally {
-                                        isLoading = false
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.accentForeground
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("email_auth_button")
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = palette.accentForeground,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Please wait…")
-                    } else {
-                        Text(if (isRegistering) "Create free account" else "Sign in with email")
-                    }
-                }
-
-                TextButton(
-                    onClick = {
-                        isRegistering = !isRegistering
-                        errorMessage = null
-                        confirmPassword = ""
-                    },
-                    enabled = !isLoading,
-                    modifier = Modifier.fillMaxWidth().testTag("toggle_registration_mode")
-                ) {
-                    Text(
-                        if (isRegistering) "Already registered? Sign in"
-                        else "New to MolysAI? Create a free account"
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.weight(1f))
-                    Text("  OR  ", color = palette.muted, style = MaterialTheme.typography.labelMedium)
-                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.weight(1f))
                 }
 
                 Button(
@@ -308,28 +182,49 @@ fun AuthScreen(
                                 errorMessage = msg
                             },
                             scope = scope,
-                            onAuthCancelled = { isLoading = false }
+                            onAuthCancelled = {
+                                isLoading = false
+                            }
                         )
                     },
                     enabled = !isLoading,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.card,
-                        contentColor = palette.foreground
+                        containerColor = palette.accent,
+                        contentColor = palette.accentForeground
                     ),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("google_sign_in_button")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("google_sign_in_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Login,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Continue with Google", style = MaterialTheme.typography.labelLarge)
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = palette.accentForeground,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.signing_in),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.sign_in_with_google),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
 
                 Text(
-                    text = "Both sign-in methods are free. Your chats sync securely to your account.",
+                    text = stringResource(R.string.chats_sync_to_account),
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.muted
                 )

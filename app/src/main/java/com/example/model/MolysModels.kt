@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ChatMode(val wireName: String, val label: String) {
     ASK("ask", "Ask"),
+    PICTURE("picture", "Picture"),
     VOICE("voice", "Voice"),
     APP("app", "App");
 
@@ -25,6 +26,17 @@ enum class VoiceOption(val id: String, val label: String) {
     companion object {
         fun fromId(value: String?): VoiceOption =
             entries.firstOrNull { it.id == value } ?: NARRATOR
+    }
+}
+
+@Serializable
+enum class AiProvider(val id: String, val label: String) {
+    FIREBASE("firebase", "Gemini (Firebase AI)"),
+    CLOUDFLARE("cloudflare", "Cloudflare Workers AI");
+
+    companion object {
+        fun fromId(value: String?): AiProvider =
+            entries.firstOrNull { it.id == value } ?: FIREBASE
     }
 }
 
@@ -70,5 +82,6 @@ data class ChatThread(
 @Serializable
 data class AppSettings(
     val speakReplies: Boolean = false,
-    val voice: VoiceOption = VoiceOption.NARRATOR
+    val voice: VoiceOption = VoiceOption.NARRATOR,
+    val aiProvider: AiProvider = AiProvider.FIREBASE
 )

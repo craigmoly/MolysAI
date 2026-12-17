@@ -19,6 +19,7 @@ import com.example.data.SettingsRepository
 import com.example.data.local.MolysDatabase
 import com.example.data.remote.FirestoreStudioRepository
 import com.example.data.remote.FirestoreUserProfile
+import com.example.model.AiProvider
 import com.example.model.AppSettings
 import com.example.model.AttachedFile
 import com.example.model.ChatMessage
@@ -76,7 +77,8 @@ data class StudioUiState(
     val transferNotice: String? = null,
     val expandedApps: Set<String> = emptySet(),
     val fullscreenAppHtml: String? = null,
-    val fullscreenImageUrl: String? = null
+    val fullscreenImageUrl: String? = null,
+    val cloudflareConfigured: Boolean = false
 )
 
 class StudioViewModel(
@@ -87,6 +89,7 @@ class StudioViewModel(
 
     private val aiRepo = MolysAiRepository()
     private val fileReader = FileAttachmentReader(app)
+    private val localSettingsRepo = SettingsRepository(app)
 
     private var activeRunJob: Job? = null
     private var draftBeforeVoice: String = ""
@@ -147,14 +150,8 @@ class StudioViewModel(
             cloudRepo.ensureUserProfile(user).onFailure { error ->
                 Log.e(TAG, "Failed to ensure user profile in Firestore", error)
             }
+            migratePreAuthLocalDataIfNeeded()
         }
-    }
-
-    // Migrate optional local chat history in the background so it cannot delay
-    // sending a new message or other actions that only need the profile ready.
-    private val localMigrationJob: Job = viewModelScope.launch {
-        profileReadyJob.join()
-        migratePreAuthLocalDataIfNeeded()
     }
 
     private val threadsFlow = cloudRepo.observeThreads(currentUserId)
@@ -190,13 +187,15 @@ class StudioViewModel(
     val uiState: StateFlow<StudioUiState> = combine(
         threadsFlow,
         profileFlow,
+        localSettingsRepo.aiProvider,
         draftFlow
-    ) { threads, profile, local ->
+    ) { threads, profile, aiProvider, local ->
         val activeId = profile?.activeThreadId?.takeIf { it.isNotBlank() }
         val resolvedActive = threads.firstOrNull { it.id == activeId }
         val settings = AppSettings(
             speakReplies = profile?.speakReplies ?: false,
-            voice = VoiceOption.fromId(profile?.voice)
+            voice = VoiceOption.fromId(profile?.voice),
+            aiProvider = aiProvider
         )
         val q = local.query.trim().lowercase()
         val visible = if (q.isEmpty()) {
@@ -231,7 +230,8 @@ class StudioViewModel(
             transferNotice = local.transferNotice,
             expandedApps = local.expandedApps,
             fullscreenAppHtml = local.fullscreenAppHtml,
-            fullscreenImageUrl = local.fullscreenImageUrl
+            fullscreenImageUrl = local.fullscreenImageUrl,
+            cloudflareConfigured = aiRepo.isCloudflareConfigured()
         )
     }.stateIn(
         scope = viewModelScope,
@@ -428,7 +428,7 @@ class StudioViewModel(
             val notices = mutableListOf<String>()
             var nextImage = state.pendingImage
             var nextFiles = state.pendingFiles
-            var nextMode: ChatMode? = null
+            var nextMode: ChatMode? = if (state.mode == ChatMode.PICTURE) ChatMode.ASK else null
             var imageCount = 0
 
             for (uri in uris) {
@@ -552,6 +552,22 @@ class StudioViewModel(
         val currentMode = state.mode
         val active = state.activeThread
 
+        if (currentMode == ChatMode.PICTURE) {
+            if (content.length < 2) {
+                draftFlow.update { it.copy(error = "Describe the picture first.") }
+                return
+            }
+            val base = editBaseThread(active, state.editId)
+            runTurn(
+                base = base,
+                content = content,
+                attachment = null,
+                files = emptyList(),
+                fromVoice = false,
+                runMode = ChatMode.PICTURE
+            )
+            return
+        }
 
         if (content.isEmpty() && currentMode == ChatMode.APP && state.pendingFiles.isNotEmpty()) {
             content = "Build a working app from these files."
@@ -647,18 +663,13 @@ class StudioViewModel(
         }
 
         val job = viewModelScope.launch {
-            try {
-                // Keep startup and Firestore setup inside the guarded block so a
-                // failure cannot leave the composer stuck in its loading state.
-                kotlinx.coroutines.withTimeout(20_000L) {
-                    profileReadyJob.join()
-                    cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
-                        Log.w(TAG, "Failed saving initial user turn to Firestore", error)
-                    }
-                    cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
-                        Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
-                    }
-                }
+            profileReadyJob.join()
+            cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
+                Log.w(TAG, "Failed saving initial user turn to Firestore", error)
+            }
+            cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
+                Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
+            }
 
             val brief = if (runMode == ChatMode.APP) {
                 "Build one self-contained HTML page. Start with two sentences, then one ```html fence with a complete document, inline CSS and script, and no network requests, localStorage, cookies, or external assets."
@@ -685,6 +696,35 @@ class StudioViewModel(
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
 
+            val selectedProvider = uiState.value.settings.aiProvider
+
+            try {
+                if (runMode == ChatMode.PICTURE) {
+                    val imageDataUrl = aiRepo.generatePictureDataUrl(
+                        prompt = content,
+                        provider = selectedProvider
+                    )
+                    val reply = ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = "assistant",
+                        content = "",
+                        mode = ChatMode.PICTURE,
+                        imageUrl = imageDataUrl,
+                        createdAt = System.currentTimeMillis()
+                    )
+                    cloudRepo.saveThread(
+                        currentUserId,
+                        seeded.copy(
+                            updatedAt = System.currentTimeMillis(),
+                            messages = seeded.messages + reply
+                        )
+                    ).onFailure { error ->
+                        draftFlow.update {
+                            it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
+                        }
+                    }
+                    return@launch
+                }
 
                 val usableHistory = seeded.messages.dropLast(1).filterIndexed { index, msg ->
                     if (msg.failed) return@filterIndexed false
@@ -698,6 +738,7 @@ class StudioViewModel(
                     latestPromptText = modelText,
                     latestImage = attachment,
                     isAppMode = runMode == ChatMode.APP,
+                    provider = selectedProvider,
                     onAccumulatedText = { partial ->
                         draftFlow.update { it.copy(workingText = partial) }
                     }
@@ -734,16 +775,16 @@ class StudioViewModel(
                 if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
                     voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "MolysAI operation timed out", e)
-                saveFailedReply(seeded, runMode, "MolysAI timed out while preparing or waiting for a reply. Check your connection and try again.")
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI request timed out", e)
+                saveFailedReply(seeded, runMode, "MolysAI timed out waiting for a reply. Try again.")
             } catch (e: Exception) {
-                Log.e(TAG, "MolysAI operation failed", e)
+                Log.e(TAG, "AI request failed", e)
                 val message = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: e.javaClass.simpleName.ifBlank { "Unknown error" }
-                saveFailedReply(seeded, runMode, "MolysAI error: $message")
+                    ?: "Something did not go through."
+                saveFailedReply(seeded, runMode, message)
             } finally {
                 if (activeRunJob === coroutineContext[Job]) {
                     activeRunJob = null
@@ -788,6 +829,12 @@ class StudioViewModel(
             cloudRepo.updateSpeakReplies(currentUserId, enabled).onFailure { error ->
                 draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
             }
+        }
+    }
+
+    fun updateAiProvider(provider: AiProvider) {
+        viewModelScope.launch {
+            localSettingsRepo.updateAiProvider(provider)
         }
     }
 
@@ -927,6 +974,7 @@ class StudioViewModel(
                 }
                 if (parsed.settings != null) {
                     cloudRepo.updateSettings(currentUserId, parsed.settings)
+                    localSettingsRepo.updateAiProvider(parsed.settings.aiProvider)
                 }
                 val skipped = merged.skippedDuplicates + merged.skippedLimit
                 val plural = if (merged.addedCount == 1) "" else "s"
@@ -1074,7 +1122,7 @@ class StudioViewModel(
                 val reply = messages[i]
                 if (reply.role != "assistant") break
                 if (reply.mode != null) return reply.mode
-                if (!reply.imageUrl.isNullOrEmpty() || reply.imageDropped) return ChatMode.ASK
+                if (!reply.imageUrl.isNullOrEmpty() || reply.imageDropped) return ChatMode.PICTURE
                 if (!reply.appHtml.isNullOrEmpty() || reply.appTruncated || reply.appDropped) return ChatMode.APP
                 break
             }
