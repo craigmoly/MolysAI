@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,6 +77,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.connectors.GitHubConnectorRepository
 import com.example.model.ChatMode
 import com.example.ui.components.ComposerBar
 import com.example.ui.components.ConnectorsDialog
@@ -109,6 +111,10 @@ fun StudioScreen(
 
     var settingsOpen by remember { mutableStateOf(false) }
     var connectorsOpen by remember { mutableStateOf(false) }
+    var githubLogin by remember { mutableStateOf<String?>(null) }
+    var githubBusy by remember { mutableStateOf(false) }
+    var connectorNotice by remember { mutableStateOf<String?>(null) }
+    val githubConnector = remember { GitHubConnectorRepository() }
     var copiedMessageId by remember { mutableStateOf<String?>(null) }
     var pendingSaveImageUrl by remember { mutableStateOf<String?>(null) }
     var pendingSaveHtml by remember { mutableStateOf<String?>(null) }
@@ -422,8 +428,57 @@ fun StudioScreen(
         )
     }
 
+    LaunchedEffect(connectorsOpen) {
+        if (connectorsOpen) {
+            while (connectorsOpen) {
+                runCatching { githubConnector.status() }
+                    .onSuccess { status ->
+                        githubLogin = status.login.takeIf { status.connected }
+                    }
+                    .onFailure { error ->
+                        if (githubLogin == null) connectorNotice = error.message
+                    }
+                delay(5_000)
+            }
+        }
+    }
+
     if (connectorsOpen) {
-        ConnectorsDialog(onDismiss = { connectorsOpen = false })
+        ConnectorsDialog(
+            onDismiss = { connectorsOpen = false },
+            githubLogin = githubLogin,
+            busy = githubBusy,
+            notice = connectorNotice,
+            onGitHubConnect = {
+                scope.launch {
+                    githubBusy = true
+                    connectorNotice = null
+                    try {
+                        val authorizationUrl = githubConnector.start()
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authorizationUrl)))
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not start GitHub sign-in."
+                    } finally {
+                        githubBusy = false
+                    }
+                }
+            },
+            onGitHubDisconnect = {
+                scope.launch {
+                    githubBusy = true
+                    connectorNotice = null
+                    try {
+                        githubConnector.disconnect()
+                        githubLogin = null
+                        connectorNotice = "GitHub has been disconnected."
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not disconnect GitHub."
+                    } finally {
+                        githubBusy = false
+                    }
+                }
+            }
+        )
     }
 
     state.fullscreenAppHtml?.let { html ->
