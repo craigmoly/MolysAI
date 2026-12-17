@@ -35,7 +35,7 @@ class MolysAiRepository {
         isAppMode: Boolean,
         onAccumulatedText: (String) -> Unit
     ): String {
-        if (latestImage != null) throw IllegalStateException("Photo analysis is temporarily unavailable with the Groq text service. You can still attach documents and text files.")
+        if (latestImage != null) throw IllegalStateException("Photo analysis is not currently supported by the OpenAI text service. You can still attach documents and text files.")
         val baseUrl = BuildConfig.MOLYSAI_API_BASE_URL.trim().trimEnd('/')
         if (baseUrl.isBlank()) throw IllegalStateException("The MolysAI AI service has not been connected yet. The app maintainer must finish the secure OpenAI service setup.")
         val user = Firebase.auth.currentUser ?: throw IllegalStateException("Please sign in again before sending a message.")
