@@ -11,7 +11,7 @@
     <string name="empty_headline">Ask clearly. Get a straight answer.</string>
     <string name="empty_subtitle_default">Chat, documents, and voice read-aloud. Synced privately to your account.</string>
     <string name="empty_subtitle_app">Add a zip of notes or source. MolysAI builds one page you can use here.</string>
-    <string name="empty_tier_note">AI replies use the secure MolysAI Groq service. Free provider limits apply.</string>
+    <string name="empty_tier_note">AI replies use the secure MolysAI OpenAI service. Usage limits apply.</string>
     <string name="placeholder_ask">Ask anything</string>
     <string name="placeholder_voice">Speak, or type</string>
     <string name="placeholder_app">Describe the app, or add a zip</string>
@@ -47,7 +47,7 @@
     <string name="app_truncated_notice">This app preview was cut off before it finished, so it cannot be shown as a working page.</string>
     <string name="app_dropped_notice">This app preview could not be saved on this device.</string>
     <string name="chats_stay_on_device">Chats stay on this device.</string>
-    <string name="ai_service_description">AI service: Groq through the secure MolysAI service. Free usage limits apply.</string>
+    <string name="ai_service_description">AI service: OpenAI through the secure MolysAI service. Usage limits apply.</string>
     <string name="voice_label">Voice</string>
     <string name="speak_replies_label">Speak replies</string>
     <string name="chat_backup_title">Chat backup</string>
