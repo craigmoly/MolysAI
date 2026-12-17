@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChatMode
 import com.example.ui.components.ComposerBar
+import com.example.ui.components.ConnectorsDialog
 import com.example.ui.components.DataUrlOrRemoteImage
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.MessageListItem
@@ -107,6 +108,7 @@ fun StudioScreen(
     val scope = rememberCoroutineScope()
 
     var settingsOpen by remember { mutableStateOf(false) }
+    var connectorsOpen by remember { mutableStateOf(false) }
     var copiedMessageId by remember { mutableStateOf<String?>(null) }
     var pendingSaveImageUrl by remember { mutableStateOf<String?>(null) }
     var pendingSaveHtml by remember { mutableStateOf<String?>(null) }
@@ -398,6 +400,10 @@ fun StudioScreen(
             onImportChats = {
                 importBackupLauncher.launch(arrayOf("application/json", "*/*"))
             },
+            onOpenConnectors = {
+                settingsOpen = false
+                connectorsOpen = true
+            },
             onClearAll = {
                 val wasConfirmed = state.confirmClear
                 viewModel.clearAllConversations()
@@ -414,6 +420,10 @@ fun StudioScreen(
                 settingsOpen = false
             }
         )
+    }
+
+    if (connectorsOpen) {
+        ConnectorsDialog(onDismiss = { connectorsOpen = false })
     }
 
     state.fullscreenAppHtml?.let { html ->
