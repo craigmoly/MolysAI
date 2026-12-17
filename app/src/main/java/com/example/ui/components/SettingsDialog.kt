@@ -68,6 +68,7 @@ fun SettingsDialog(
     onSpeakRepliesChanged: (Boolean) -> Unit,
     onExportChats: () -> Unit,
     onImportChats: () -> Unit,
+    onOpenConnectors: () -> Unit,
     onClearAll: () -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
@@ -204,6 +205,16 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.muted
                 )
+            }
+
+            OutlinedButton(
+                onClick = onOpenConnectors,
+                shape = RoundedCornerShape(10.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Connectors · Manage connected services and permissions")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
