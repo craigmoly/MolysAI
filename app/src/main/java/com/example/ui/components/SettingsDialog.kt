@@ -203,28 +203,33 @@ fun SettingsDialog(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Box {
-                Row(
+                OutlinedButton(
+                    onClick = { providerMenuExpanded = true },
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                        .clickable { providerMenuExpanded = true }
-                        .padding(horizontal = 12.dp)
-                        .testTag("ai_provider_selector_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .testTag("ai_provider_selector_button")
                 ) {
-                    Text(
-                        text = settings.aiProvider.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.foreground
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
-                        contentDescription = null,
-                        tint = palette.muted
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = settings.aiProvider.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.foreground
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDropDown,
+                            contentDescription = null,
+                            tint = palette.muted
+                        )
+                    }
                 }
                 DropdownMenu(
                     expanded = providerMenuExpanded,
