@@ -76,7 +76,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.model.AiProvider
 import com.example.model.ChatMode
 import com.example.ui.components.ComposerBar
 import com.example.ui.components.DataUrlOrRemoteImage
@@ -690,11 +689,7 @@ private fun StudioMainPane(
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Text(
-                            text = if (state.settings.aiProvider == AiProvider.CLOUDFLARE) {
-                                stringResource(R.string.empty_tier_note_cloudflare)
-                            } else {
-                                stringResource(R.string.empty_tier_note)
-                            },
+                            text = stringResource(R.string.empty_tier_note),
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.muted
                         )
