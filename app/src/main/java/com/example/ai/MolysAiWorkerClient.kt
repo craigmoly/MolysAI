@@ -21,7 +21,7 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Sends chat requests to the MolysAI Cloudflare Worker.
- * The Firebase ID token is sent only to the Worker; the OpenAI key stays server-side.
+ * The Firebase ID token is sent only to the Worker; the Gemini API key stays server-side.
  */
 class MolysAiWorkerClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
