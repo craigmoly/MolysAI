@@ -55,11 +55,8 @@ data class AppExtraction(
 )
 
 class MolysAiRepository(
-    private val cloudflareClient: CloudflareAiClient = CloudflareAiClient(),
     private val workerClient: MolysAiWorkerClient = MolysAiWorkerClient()
 ) {
-
-    fun isCloudflareConfigured(): Boolean = cloudflareClient.isConfigured()
 
     private val systemPrompt = content("system") {
         text(
@@ -217,9 +214,6 @@ class MolysAiRepository(
         prompt: String,
         provider: AiProvider = AiProvider.WORKER
     ): String {
-        if (provider == AiProvider.CLOUDFLARE) {
-            return cloudflareClient.generatePictureDataUrl(prompt)
-        }
         val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
             val response = imageGenModel.generateContent(prompt)
             val part = response.candidates.firstOrNull()
