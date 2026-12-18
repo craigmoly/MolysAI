@@ -32,7 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +50,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,64 +61,103 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.LocalMolysPalette
+import com.example.ui.theme.ThinkingBarBase
+import com.example.ui.theme.ThinkingBlue
+import com.example.ui.theme.ThinkingBorderBase
+import com.example.ui.theme.ThinkingCyan
+import com.example.ui.theme.ThinkingIndigo
+import com.example.ui.theme.ThinkingSurface
+import com.example.ui.theme.ThinkingTextBright
+import com.example.ui.theme.ThinkingTextMuted
+import com.example.ui.theme.ThinkingViolet
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * Animated thinking card modeled after Google AI Studio's thinking box:
- * - Smooth rotating conic-gradient glowing border + soft outer aura
- * - Breathing, gently turning 4-point sparkle mark
- * - Shimmering header label with collapsible body
- * - Staggered skeleton shimmer lines pulsing beneath the header
+ * Animated thinking card matching Google AI Studio's thinking box:
+ * - Rotating blue/indigo/violet/cyan conic-gradient border comet with soft dual-layer glow
+ * - Orbital spinning gradient arc surrounding a breathing 4-point Gemini sparkle
+ * - Specular left-to-right shimmering header label with wave-pulsing dots and live elapsed timer
+ * - Collapsible body with pulsing vertical aurora rail and staggered shimmering thought bars
  */
 @Composable
 fun ThinkingBox(
-    label: String = "Thinking…",
+    label: String = "Thinking",
     detailText: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalMolysPalette.current
+    val cleanLabel = label.trimEnd('.', '…')
     var expanded by remember { mutableStateOf(true) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            elapsedSec += 1
+        }
+    }
 
     val transition = rememberInfiniteTransition(label = "ai_studio_thinking")
 
-    val borderAngle by transition.animateFloat(
+    val borderAngleState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            animation = tween(durationMillis = 3200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "border_rotation"
     )
 
-    val shimmerProgress by transition.animateFloat(
+    val arcAngleState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbital_arc"
+    )
+
+    val shimmerState = transition.animateFloat(
         initialValue = -0.6f,
         targetValue = 1.6f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1550, easing = LinearEasing),
+            animation = tween(durationMillis = 1650, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_sweep"
     )
 
-    val sparklePulse by transition.animateFloat(
-        initialValue = 0.86f,
-        targetValue = 1.12f,
+    val dotWaveState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "dot_wave"
+    )
+
+    val sparklePulseState = transition.animateFloat(
+        initialValue = 0.84f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sparkle_pulse"
     )
 
-    val sparkleSpin by transition.animateFloat(
-        initialValue = -12f,
-        targetValue = 12f,
+    val railGlowState = transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "sparkle_spin"
+        label = "rail_glow"
     )
 
     val chevronRotation by animateFloatAsState(
@@ -125,68 +167,68 @@ fun ThinkingBox(
     )
 
     val shape = RoundedCornerShape(16.dp)
-    val accent = palette.accent
-    val limeGlow = palette.limeGlow
-    val borderBase = palette.line
-    val surfaceColor = palette.card
-    val shimmerBase = palette.card2
-    val shimmerPeak = palette.muted.copy(alpha = 0.42f)
+    val shimmerProgress = shimmerState.value
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = label }
+            .semantics { contentDescription = "$cleanLabel…" }
             .testTag("thinking_box")
             .drawWithContent {
                 val cornerPx = 16.dp.toPx()
-                val strokePx = 1.4.dp.toPx()
+                val strokePx = 1.25.dp.toPx()
                 val halfStroke = strokePx * 0.5f
+                val angle = borderAngleState.value
 
-                // Soft glowing aura around the rounded card
-                rotate(degrees = borderAngle, pivot = center) {
-                    val haloBrush = Brush.sweepGradient(
+                // Outer soft aurora halo tracking the rotating border comet
+                rotate(degrees = angle, pivot = center) {
+                    val outerHalo = Brush.sweepGradient(
                         0.00f to Color.Transparent,
-                        0.18f to accent.copy(alpha = 0.14f),
-                        0.32f to limeGlow.copy(alpha = 0.24f),
-                        0.46f to accent.copy(alpha = 0.14f),
-                        0.68f to Color.Transparent,
+                        0.12f to ThinkingBlue.copy(alpha = 0.08f),
+                        0.26f to ThinkingIndigo.copy(alpha = 0.14f),
+                        0.34f to ThinkingViolet.copy(alpha = 0.18f),
+                        0.42f to ThinkingCyan.copy(alpha = 0.14f),
+                        0.56f to Color.Transparent,
                         1.00f to Color.Transparent,
                         center = center
                     )
                     drawRoundRect(
-                        brush = haloBrush,
-                        topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
-                        size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                        cornerRadius = CornerRadius(cornerPx + 2.dp.toPx(), cornerPx + 2.dp.toPx()),
-                        style = Stroke(width = 4.dp.toPx())
+                        brush = outerHalo,
+                        topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
+                        size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
+                        cornerRadius = CornerRadius(cornerPx + 3.dp.toPx(), cornerPx + 3.dp.toPx()),
+                        style = Stroke(width = 6.dp.toPx())
                     )
                 }
 
-                // Draw inner card content first
+                // Draw card background and content
                 drawContent()
 
-                // Crisp base outline + rotating bright sweep highlight
+                // Quiet hairline base border
                 drawRoundRect(
-                    color = borderBase.copy(alpha = 0.7f),
+                    color = ThinkingBorderBase,
                     topLeft = Offset(halfStroke, halfStroke),
                     size = Size(size.width - strokePx, size.height - strokePx),
                     cornerRadius = CornerRadius(cornerPx, cornerPx),
                     style = Stroke(width = strokePx)
                 )
 
-                rotate(degrees = borderAngle, pivot = center) {
-                    val borderBrush = Brush.sweepGradient(
+                // Crisp rotating Gemini aurora sweep border
+                rotate(degrees = angle, pivot = center) {
+                    val cometBrush = Brush.sweepGradient(
                         0.00f to Color.Transparent,
-                        0.15f to accent.copy(alpha = 0.55f),
-                        0.28f to limeGlow,
-                        0.36f to palette.foreground.copy(alpha = 0.85f),
-                        0.44f to accent,
-                        0.62f to Color.Transparent,
+                        0.12f to ThinkingBlue.copy(alpha = 0.50f),
+                        0.24f to ThinkingIndigo.copy(alpha = 0.90f),
+                        0.32f to ThinkingViolet,
+                        0.40f to ThinkingCyan,
+                        0.46f to ThinkingTextBright.copy(alpha = 0.92f),
+                        0.56f to ThinkingBlue.copy(alpha = 0.35f),
+                        0.68f to Color.Transparent,
                         1.00f to Color.Transparent,
                         center = center
                     )
                     drawRoundRect(
-                        brush = borderBrush,
+                        brush = cometBrush,
                         topLeft = Offset(halfStroke, halfStroke),
                         size = Size(size.width - strokePx, size.height - strokePx),
                         cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -195,17 +237,18 @@ fun ThinkingBox(
                 }
             }
             .clip(shape)
-            .background(surfaceColor)
+            .background(ThinkingSurface)
             .drawBehind {
-                // Subtle diagonal internal shimmer wash gliding behind the thought lines
-                val washX = shimmerProgress * size.width
-                val spread = (size.width * 0.45f).coerceAtLeast(160f)
+                // Soft internal diagonal aurora sheen sweeping through the box
+                val washX = shimmerState.value * size.width
+                val spread = (size.width * 0.48f).coerceAtLeast(160f)
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            accent.copy(alpha = 0.08f),
-                            limeGlow.copy(alpha = 0.06f),
+                            ThinkingBlue.copy(alpha = 0.08f),
+                            ThinkingViolet.copy(alpha = 0.07f),
+                            ThinkingCyan.copy(alpha = 0.06f),
                             Color.Transparent
                         ),
                         start = Offset(washX - spread, 0f),
@@ -215,7 +258,7 @@ fun ThinkingBox(
             }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Header row (48.dp minimum touch target to collapse/expand like AI Studio)
+            // Header row (48.dp touch target for expand/collapse)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -225,40 +268,53 @@ fun ThinkingBox(
                     .testTag("thinking_box_header"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ThinkingSparkleIcon(
-                    size = 18.dp,
-                    accent = accent,
-                    glow = limeGlow,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = sparklePulse
-                        scaleY = sparklePulse
-                        rotationZ = sparkleSpin
-                    }
+                OrbitalSparkleIndicator(
+                    size = 20.dp,
+                    arcAngle = arcAngleState.value,
+                    sparkleScale = sparklePulseState.value
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                palette.muted,
-                                palette.foreground,
-                                limeGlow.copy(alpha = 0.92f),
-                                palette.foreground,
-                                palette.muted
-                            ),
-                            start = Offset((shimmerProgress - 0.35f) * 420f, 0f),
-                            end = Offset((shimmerProgress + 0.35f) * 420f, 0f)
-                        )
-                    ),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Text(
+                        text = cleanLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    ThinkingTextMuted,
+                                    ThinkingTextBright,
+                                    ThinkingCyan,
+                                    ThinkingViolet,
+                                    ThinkingTextBright,
+                                    ThinkingTextMuted
+                                ),
+                                start = Offset((shimmerProgress - 0.35f) * 420f, 0f),
+                                end = Offset((shimmerProgress + 0.35f) * 420f, 0f)
+                            )
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    WaveDots(phase = dotWaveState.value)
+                }
+                if (elapsedSec > 0) {
+                    Text(
+                        text = "${elapsedSec}s",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = ThinkingTextMuted.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                }
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = if (expanded) "Collapse thinking" else "Expand thinking",
-                    tint = palette.muted,
+                    tint = ThinkingTextMuted,
                     modifier = Modifier
                         .size(20.dp)
                         .graphicsLayer { rotationZ = chevronRotation }
@@ -270,40 +326,56 @@ fun ThinkingBox(
                 enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
                 exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 23.dp, end = 14.dp, bottom = 14.dp)
                 ) {
-                    if (!detailText.isNullOrBlank()) {
-                        Text(
-                            text = detailText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.muted
+                    // Pulsing vertical aurora reasoning rail
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .height(if (!detailText.isNullOrBlank()) 64.dp else 44.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .graphicsLayer { alpha = railGlowState.value }
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        ThinkingCyan,
+                                        ThinkingIndigo,
+                                        ThinkingViolet.copy(alpha = 0.25f)
+                                    )
+                                )
+                            )
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!detailText.isNullOrBlank()) {
+                            Text(
+                                text = detailText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ThinkingTextMuted
+                            )
+                        }
+                        ThoughtShimmerBar(
+                            widthFraction = 0.94f,
+                            progress = shimmerProgress,
+                            phaseOffset = 0.0f
+                        )
+                        ThoughtShimmerBar(
+                            widthFraction = 0.78f,
+                            progress = shimmerProgress,
+                            phaseOffset = -0.16f
+                        )
+                        ThoughtShimmerBar(
+                            widthFraction = 0.56f,
+                            progress = shimmerProgress,
+                            phaseOffset = -0.32f
                         )
                     }
-                    ThoughtShimmerBar(
-                        widthFraction = 0.92f,
-                        progress = shimmerProgress,
-                        phaseOffset = 0.0f,
-                        baseColor = shimmerBase,
-                        peakColor = shimmerPeak
-                    )
-                    ThoughtShimmerBar(
-                        widthFraction = 0.76f,
-                        progress = shimmerProgress,
-                        phaseOffset = -0.14f,
-                        baseColor = shimmerBase,
-                        peakColor = shimmerPeak
-                    )
-                    ThoughtShimmerBar(
-                        widthFraction = 0.54f,
-                        progress = shimmerProgress,
-                        phaseOffset = -0.28f,
-                        baseColor = shimmerBase,
-                        peakColor = shimmerPeak
-                    )
                 }
             }
         }
@@ -311,61 +383,122 @@ fun ThinkingBox(
 }
 
 @Composable
-private fun ThinkingSparkleIcon(
+private fun OrbitalSparkleIndicator(
     size: Dp,
-    accent: Color,
-    glow: Color,
-    modifier: Modifier = Modifier
+    arcAngle: Float,
+    sparkleScale: Float
 ) {
     val starPath = remember { Path() }
-    Spacer(
-        modifier = modifier
-            .size(size)
-            .drawWithCache {
-                val cx = this.size.width * 0.5f
-                val cy = this.size.height * 0.5f
-                val r = this.size.minDimension * 0.48f
-                val inner = r * 0.24f
-                starPath.reset()
-                starPath.moveTo(cx, cy - r)
-                starPath.quadraticTo(cx + inner * 0.45f, cy - inner * 0.45f, cx + r, cy)
-                starPath.quadraticTo(cx + inner * 0.45f, cy + inner * 0.45f, cx, cy + r)
-                starPath.quadraticTo(cx - inner * 0.45f, cy + inner * 0.45f, cx - r, cy)
-                starPath.quadraticTo(cx - inner * 0.45f, cy - inner * 0.45f, cx, cy - r)
-                starPath.close()
-                val brush = Brush.linearGradient(
-                    colors = listOf(glow, accent, glow),
-                    start = Offset(0f, 0f),
-                    end = Offset(this.size.width, this.size.height)
-                )
-                onDrawBehind {
-                    drawPath(path = starPath, brush = brush)
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        // Rotating thin Gemini orbital arc
+        Spacer(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer { rotationZ = arcAngle }
+                .drawWithCache {
+                    val strokeWidth = 1.6.dp.toPx()
+                    val inset = strokeWidth * 0.5f
+                    val arcBrush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.28f to ThinkingBlue.copy(alpha = 0.45f),
+                        0.55f to ThinkingViolet,
+                        0.78f to ThinkingCyan,
+                        1.0f to Color.Transparent,
+                        center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+                    )
+                    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    onDrawBehind {
+                        drawArc(
+                            brush = arcBrush,
+                            startAngle = 0f,
+                            sweepAngle = 250f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = Size(this.size.width - strokeWidth, this.size.height - strokeWidth),
+                            style = stroke
+                        )
+                    }
                 }
-            }
-    )
+        )
+
+        // Breathing 4-point Gemini sparkle
+        Spacer(
+            modifier = Modifier
+                .size(size * 0.56f)
+                .graphicsLayer {
+                    scaleX = sparkleScale
+                    scaleY = sparkleScale
+                }
+                .drawWithCache {
+                    val cx = this.size.width * 0.5f
+                    val cy = this.size.height * 0.5f
+                    val r = this.size.minDimension * 0.48f
+                    val inner = r * 0.24f
+                    starPath.reset()
+                    starPath.moveTo(cx, cy - r)
+                    starPath.quadraticTo(cx + inner * 0.45f, cy - inner * 0.45f, cx + r, cy)
+                    starPath.quadraticTo(cx + inner * 0.45f, cy + inner * 0.45f, cx, cy + r)
+                    starPath.quadraticTo(cx - inner * 0.45f, cy + inner * 0.45f, cx - r, cy)
+                    starPath.quadraticTo(cx - inner * 0.45f, cy - inner * 0.45f, cx, cy - r)
+                    starPath.close()
+                    val starBrush = Brush.linearGradient(
+                        colors = listOf(ThinkingCyan, ThinkingIndigo, ThinkingViolet),
+                        start = Offset(0f, 0f),
+                        end = Offset(this.size.width, this.size.height)
+                    )
+                    onDrawBehind {
+                        drawPath(path = starPath, brush = starBrush)
+                    }
+                }
+        )
+    }
+}
+
+@Composable
+private fun WaveDots(phase: Float) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (i in 0..2) {
+            val wave = ((sin(phase - i * 0.9f) + 1f) * 0.5f)
+            Text(
+                text = ".",
+                color = ThinkingCyan.copy(alpha = 0.25f + 0.75f * wave),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+    }
 }
 
 @Composable
 private fun ThoughtShimmerBar(
     widthFraction: Float,
     progress: Float,
-    phaseOffset: Float,
-    baseColor: Color,
-    peakColor: Color
+    phaseOffset: Float
 ) {
     val barShape = RoundedCornerShape(999.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth(widthFraction)
-            .height(9.dp)
+            .height(8.5.dp)
             .clip(barShape)
             .drawBehind {
                 val shifted = progress + phaseOffset
                 val centerX = shifted * size.width
-                val spread = (size.width * 0.45f).coerceAtLeast(100f)
+                val spread = (size.width * 0.5f).coerceAtLeast(110f)
                 drawRect(
                     brush = Brush.linearGradient(
-                        colors = listOf(baseColor, peakColor, baseColor),
+                        colors = listOf(
+                            ThinkingBarBase,
+                            ThinkingBlue.copy(alpha = 0.34f),
+                            ThinkingViolet.copy(alpha = 0.32f),
+                            ThinkingCyan.copy(alpha = 0.34f),
+                            ThinkingBarBase
+                        ),
                         start = Offset(centerX - spread, 0f),
                         end = Offset(centerX + spread, 0f)
                     )
