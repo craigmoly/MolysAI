@@ -683,7 +683,7 @@ class StudioViewModel(
                 // not wait for profile setup or Firestore availability.
                 viewModelScope.launch {
                     try {
-                        withTimeout(8_000) {
+                        kotlinx.coroutines.withTimeout(8_000) {
                             profileReadyJob.join()
                             cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
                                 Log.w(TAG, "Failed saving initial user turn to Firestore", error)
