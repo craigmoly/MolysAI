@@ -11,7 +11,7 @@
     <string name="empty_headline">Ask clearly. Get a straight answer.</string>
     <string name="empty_subtitle_default">Chat, pictures, and a voice you can read replies back with. Synced privately to your account.</string>
     <string name="empty_subtitle_app">Add a zip of notes or source. MolysAI builds one page you can use here.</string>
-    <string name="empty_tier_note">Powered by Gemini via Firebase AI Logic — Ask, Picture, Voice and App modes work out of the box with no API key required.</string>
+    <string name="empty_tier_note">Powered by the secure MolysAI AI service.</string>
     <string name="placeholder_ask">Ask anything</string>
     <string name="placeholder_picture">Describe the picture</string>
     <string name="placeholder_voice">Speak, or type</string>
@@ -68,5 +68,4 @@
     <string name="chats_sync_to_account">Chats sync privately to your Google account.</string>
     <string name="cloud_sync_error">Could not load synced chats right now. Pull or retry.</string>
     <string name="ai_engine_label">AI engine</string>
-    <string name="empty_tier_note_cloudflare">Powered by Cloudflare Workers AI — Ask, Picture, Voice and App modes run on Llama 3.3, Llama 3.2 Vision, and FLUX.1 Schnell.</string>
 </resources>
