@@ -31,7 +31,9 @@ enum class VoiceOption(val id: String, val label: String) {
 
 @Serializable
 enum class AiProvider(val id: String, val label: String) {
-    WORKER("worker", "MolysAI Secure Service");
+    WORKER("worker", "MolysAI Secure Service"),
+    @Deprecated("Legacy setting only; Cloudflare Workers AI is no longer available.")
+    CLOUDFLARE("cloudflare", "Cloudflare Workers AI");
 
     companion object {
         fun fromId(value: String?): AiProvider =
