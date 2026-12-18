@@ -55,7 +55,8 @@ data class AppExtraction(
 )
 
 class MolysAiRepository(
-    private val cloudflareClient: CloudflareAiClient = CloudflareAiClient()
+    private val cloudflareClient: CloudflareAiClient = CloudflareAiClient(),
+    private val workerClient: MolysAiWorkerClient = MolysAiWorkerClient()
 ) {
 
     fun isCloudflareConfigured(): Boolean = cloudflareClient.isConfigured()
@@ -153,15 +154,14 @@ class MolysAiRepository(
         provider: AiProvider = AiProvider.FIREBASE,
         onAccumulatedText: (String) -> Unit
     ): String {
-        if (provider == AiProvider.CLOUDFLARE) {
-            return cloudflareClient.streamReply(
-                historyMessages = historyMessages,
-                latestPromptText = latestPromptText,
-                latestImage = latestImage,
-                isAppMode = isAppMode,
-                onAccumulatedText = onAccumulatedText
-            )
+        if (latestImage != null) {
+            throw IllegalStateException("Photo analysis is not yet supported by the secure OpenAI chat service.")
         }
+        return workerClient.reply(
+            history = historyMessages,
+            prompt = latestPromptText,
+            onText = onAccumulatedText
+        )
         val historyContent = historyMessages.map { msg ->
             val role = if (msg.role == "user") "user" else "model"
             val text = when {
