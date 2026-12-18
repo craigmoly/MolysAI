@@ -7,6 +7,7 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,7 +41,7 @@ class MolysAiWorkerClient(
     ): String = withContext(Dispatchers.IO) {
         val user = Firebase.auth.currentUser
             ?: throw IllegalStateException("Please sign in again before sending a message.")
-        val token = suspendCancellableCoroutine<String> { continuation ->
+        val token = withTimeout(15_000) { suspendCancellableCoroutine<String> { continuation ->
             user.getIdToken(false)
                 .addOnSuccessListener { result ->
                     val value = result.token
@@ -53,7 +54,7 @@ class MolysAiWorkerClient(
                 .addOnFailureListener { error ->
                     if (continuation.isActive) continuation.resumeWithException(error)
                 }
-        }
+        } }
 
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put(
