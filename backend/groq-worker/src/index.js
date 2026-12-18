@@ -1,5 +1,4 @@
-const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
-const MODEL = "gpt-4.1-mini";
+const GEMINI_MODEL_DEFAULT = "gemini-3.8-flash";
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_MESSAGES = 20;
 const MAX_TEXT_LENGTH = 18000;
@@ -209,7 +208,7 @@ export default {
     if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") {
       return json({ error: { message: "Not found" } }, 404);
     }
-    if (!env.OPENAI_API_KEY || !env.FIREBASE_PROJECT_ID || !env.RATE_LIMITS) {
+    if (!env.GEMINI_API_KEY || !env.FIREBASE_PROJECT_ID || !env.RATE_LIMITS) {
       return json({ error: { message: "AI service configuration is incomplete" } }, 503);
     }
     const authorization = request.headers.get("Authorization") || "";
@@ -253,40 +252,61 @@ export default {
       return json({ error: { message: "Free MolysAI usage limit reached. Try again later." } }, 429);
     }
 
+    const systemText = payload.messages
+      .filter(message => message.role === "system")
+      .map(message => message.content)
+      .join("\n\n");
+    const contents = payload.messages
+      .filter(message => message.role !== "system")
+      .map(message => ({
+        role: message.role === "assistant" ? "model" : "user",
+        parts: [{ text: message.content }]
+      }));
+    if (contents.length === 0) {
+      return json({ error: { message: "A user message is required" } }, 400);
+    }
+
+    const model = (env.GEMINI_MODEL || GEMINI_MODEL_DEFAULT).trim();
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     let upstream;
     try {
-      upstream = await fetch(OPENAI_URL, {
+      upstream = await fetch(endpoint, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${env.OPENAI_API_KEY}`,
+          "x-goog-api-key": env.GEMINI_API_KEY,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: MODEL,
-          messages: payload.messages,
-          max_tokens: 2048,
-          temperature: 0.6,
-          stream: false
+          ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+          contents,
+          generationConfig: { maxOutputTokens: 2048, temperature: 0.6 }
         })
       });
     } catch {
-      return json({ error: { message: "Could not reach the AI provider" } }, 502);
+      return json({ error: { message: "Could not reach Google Gemini" } }, 502);
     }
 
     const responseText = await upstream.text();
     if (!upstream.ok) {
-      let providerMessage = "OpenAI returned an error";
+      let providerMessage = "Google Gemini returned an error";
       try { providerMessage = JSON.parse(responseText)?.error?.message || providerMessage; } catch {}
-      const status = upstream.status === 429 ? 429 : (upstream.status === 401 ? 503 : 502);
-      return json({ error: { message: status === 429 ? "AI usage limit reached. Try again later." : providerMessage } }, status);
+      const status = upstream.status === 429 ? 429 : (upstream.status === 401 || upstream.status === 403 ? 503 : 502);
+      return json({ error: { message: status === 429 ? "Gemini free-tier usage limit reached. Please try again later." : providerMessage } }, status);
     }
     let data;
     try { data = JSON.parse(responseText); }
-    catch { return json({ error: { message: "OpenAI returned an invalid response" } }, 502); }
-    const content = data?.choices?.[0]?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      return json({ error: { message: "OpenAI returned an empty response" } }, 502);
+    catch { return json({ error: { message: "Google Gemini returned an invalid response" } }, 502); }
+    const content = (data?.candidates?.[0]?.content?.parts || [])
+      .map(part => typeof part.text === "string" ? part.text : "")
+      .join("");
+    if (!content.trim()) {
+      return json({ error: { message: "Google Gemini returned an empty response" } }, 502);
     }
-    return json(data);
+    // Preserve the OpenAI-compatible response shape expected by the Android app.
+    return json({
+      id: data.responseId || "molysai-gemini",
+      object: "chat.completion",
+      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }]
+    });
   }
 };
