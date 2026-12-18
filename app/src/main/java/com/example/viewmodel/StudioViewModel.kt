@@ -679,13 +679,25 @@ class StudioViewModel(
 
         val job = viewModelScope.launch {
             try {
-                profileReadyJob.join()
-            cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
-                Log.w(TAG, "Failed saving initial user turn to Firestore", error)
-            }
-            cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
-                Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
-            }
+                // Sync the optimistic user turn in the background. Chat generation must
+                // not wait for profile setup or Firestore availability.
+                viewModelScope.launch {
+                    try {
+                        withTimeout(8_000) {
+                            profileReadyJob.join()
+                            cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
+                                Log.w(TAG, "Failed saving initial user turn to Firestore", error)
+                            }
+                            cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
+                                Log.w(TAG, "Failed setting activeThreadId in Firestore", error)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Background chat sync did not finish", e)
+                    }
+                }
 
             val brief = if (runMode == ChatMode.APP) {
                 "Build one self-contained HTML page. Start with two sentences, then one ```html fence with a complete document, inline CSS and script, and no network requests, localStorage, cookies, or external assets."
