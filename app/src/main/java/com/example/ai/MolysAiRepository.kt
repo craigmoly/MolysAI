@@ -11,28 +11,22 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import java.io.ByteArrayOutputStream
 
 private const val TAG = "MolysAiRepo"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val IMAGE_TIMEOUT_MS = 60_000L
 
 private val TRANSIENT_STATUS_RE = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_STATUS_RE = Regex("\\b(?:400|401|403)\\b")
@@ -99,15 +93,6 @@ class MolysAiRepository(
 
     private val fallbackAppModel by lazy {
         buildTextModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, maxTokens = 8192)
-    }
-
-    private val imageGenModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-nano-banana-2.1",
-            generationConfig = generationConfig {
-                responseModalities = listOf(ResponseModality.IMAGE)
-            }
-        )
     }
 
     private fun isTransientFailure(e: Exception): Boolean {
@@ -202,55 +187,6 @@ class MolysAiRepository(
             return trimmed
         } finally {
             bitmap?.recycle()
-        }
-    }
-
-    suspend fun generatePictureDataUrl(
-        prompt: String,
-        provider: AiProvider = AiProvider.WORKER
-    ): String {
-        val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
-            val response = imageGenModel.generateContent(prompt)
-            val part = response.candidates.firstOrNull()
-                ?.content?.parts?.filterIsInstance<ImagePart>()
-                ?.firstOrNull()
-            part?.image
-        } ?: throw IllegalStateException("Picture came back empty.")
-
-        return withContext(Dispatchers.IO) {
-            try {
-                val maxSide = 1024
-                val largest = maxOf(bitmap.width, bitmap.height)
-                val scaled = if (largest > maxSide) {
-                    val ratio = maxSide.toFloat() / largest.toFloat()
-                    Bitmap.createScaledBitmap(
-                        bitmap,
-                        maxOf(1, (bitmap.width * ratio).toInt()),
-                        maxOf(1, (bitmap.height * ratio).toInt()),
-                        true
-                    )
-                } else {
-                    bitmap
-                }
-                try {
-                    val stream = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 86, stream)
-                    if (stream.size() > 550_000) {
-                        stream.reset()
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 74, stream)
-                    }
-                    if (stream.size() > 550_000) {
-                        stream.reset()
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 60, stream)
-                    }
-                    val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-                    "data:image/jpeg;base64,$encoded"
-                } finally {
-                    if (scaled !== bitmap) scaled.recycle()
-                }
-            } finally {
-                bitmap.recycle()
-            }
         }
     }
 

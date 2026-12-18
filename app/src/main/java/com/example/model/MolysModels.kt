@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ChatMode(val wireName: String, val label: String) {
     ASK("ask", "Ask"),
-    PICTURE("picture", "Picture"),
     VOICE("voice", "Voice"),
     APP("app", "App");
 

@@ -63,6 +63,7 @@ data class StudioUiState(
     val query: String = "",
     val mode: ChatMode = ChatMode.ASK,
     val draft: String = "",
+    val draftRevision: Int = 0,
     val pendingImage: ImageAttachment? = null,
     val pendingFiles: List<AttachedFile> = emptyList(),
     val busy: Boolean = false,
@@ -99,6 +100,7 @@ class StudioViewModel(
         val query: String = "",
         val mode: ChatMode = ChatMode.ASK,
         val draft: String = "",
+        val draftRevision: Int = 0,
         val pendingImage: ImageAttachment? = null,
         val pendingFiles: List<AttachedFile> = emptyList(),
         val busy: Boolean = false,
@@ -125,12 +127,12 @@ class StudioViewModel(
         onPartialText = { partial ->
             val before = draftBeforeVoice.trim()
             val combined = if (before.isNotEmpty()) "$before $partial" else partial
-            draftFlow.update { it.copy(draft = combined) }
+            draftFlow.update { it.copy(draft = combined, draftRevision = it.draftRevision + 1) }
         },
         onFinalText = { heard ->
             val before = draftBeforeVoice.trim()
             val text = if (before.isNotEmpty()) "$before $heard" else heard
-            draftFlow.update { it.copy(draft = text, listening = false) }
+            draftFlow.update { it.copy(draft = text, draftRevision = it.draftRevision + 1, listening = false) }
             if (text.isNotBlank()) {
                 submit(textOverride = text, fromVoice = true)
             }
@@ -139,7 +141,14 @@ class StudioViewModel(
             draftFlow.update { it.copy(listening = listening) }
         },
         onSpeechError = { message ->
-            draftFlow.update { it.copy(error = message, draft = draftBeforeVoice, listening = false) }
+            draftFlow.update {
+                it.copy(
+                    error = message,
+                    draft = draftBeforeVoice,
+                    draftRevision = it.draftRevision + 1,
+                    listening = false
+                )
+            }
         },
         onSpeakingIdChanged = { id ->
             draftFlow.update { it.copy(speakingId = id) }
@@ -228,6 +237,7 @@ class StudioViewModel(
             query = local.query,
             mode = local.mode,
             draft = local.draft,
+            draftRevision = local.draftRevision,
             pendingImage = local.pendingImage,
             pendingFiles = local.pendingFiles,
             busy = local.busy,
@@ -354,6 +364,7 @@ class StudioViewModel(
                 optimisticThread = null,
                 error = null,
                 draft = "",
+                draftRevision = it.draftRevision + 1,
                 pendingImage = null,
                 pendingFiles = emptyList(),
                 confirmDeleteId = null
@@ -373,6 +384,7 @@ class StudioViewModel(
         draftFlow.update {
             it.copy(
                 draft = "",
+                draftRevision = it.draftRevision + 1,
                 pendingFiles = emptyList(),
                 pendingImage = null,
                 editId = null,
@@ -397,6 +409,7 @@ class StudioViewModel(
             draftFlow.update {
                 it.copy(
                     draft = "",
+                    draftRevision = it.draftRevision + 1,
                     pendingImage = null,
                     pendingFiles = emptyList(),
                     editId = null,
@@ -421,6 +434,7 @@ class StudioViewModel(
         draftFlow.update {
             it.copy(
                 draft = message.content,
+                draftRevision = it.draftRevision + 1,
                 mode = inferredMode,
                 editId = message.id,
                 pendingImage = message.attachment?.takeIf { att -> att.dataUrl.isNotEmpty() },
@@ -444,7 +458,7 @@ class StudioViewModel(
             val notices = mutableListOf<String>()
             var nextImage = state.pendingImage
             var nextFiles = state.pendingFiles
-            var nextMode: ChatMode? = if (state.mode == ChatMode.PICTURE) ChatMode.ASK else null
+            var nextMode: ChatMode? = null
             var imageCount = 0
 
             for (uri in uris) {
@@ -523,7 +537,9 @@ class StudioViewModel(
 
     fun cancelVoice() {
         voiceController.cancelListening()
-        draftFlow.update { it.copy(listening = false, draft = draftBeforeVoice) }
+        draftFlow.update {
+            it.copy(listening = false, draft = draftBeforeVoice, draftRevision = it.draftRevision + 1)
+        }
     }
 
     fun onMicrophonePermissionDenied() {
@@ -548,7 +564,9 @@ class StudioViewModel(
         voiceController.stopSpeaking()
         if (uiState.value.listening) {
             voiceController.cancelListening()
-            draftFlow.update { it.copy(listening = false, draft = draftBeforeVoice) }
+            draftFlow.update {
+                it.copy(listening = false, draft = draftBeforeVoice, draftRevision = it.draftRevision + 1)
+            }
         }
         draftFlow.update { it.copy(busy = false, busyMode = null, workingText = "") }
     }
@@ -567,23 +585,6 @@ class StudioViewModel(
 
         val currentMode = state.mode
         val active = state.activeThread
-
-        if (currentMode == ChatMode.PICTURE) {
-            if (content.length < 2) {
-                draftFlow.update { it.copy(error = "Describe the picture first.") }
-                return
-            }
-            val base = editBaseThread(active, state.editId)
-            runTurn(
-                base = base,
-                content = content,
-                attachment = null,
-                files = emptyList(),
-                fromVoice = false,
-                runMode = ChatMode.PICTURE
-            )
-            return
-        }
 
         if (content.isEmpty() && currentMode == ChatMode.APP && state.pendingFiles.isNotEmpty()) {
             content = "Build a working app from these files."
@@ -673,6 +674,7 @@ class StudioViewModel(
                 error = null,
                 workingText = "Working",
                 draft = "",
+                draftRevision = it.draftRevision + 1,
                 pendingImage = null,
                 pendingFiles = emptyList(),
                 editId = null
@@ -728,36 +730,6 @@ class StudioViewModel(
                 .joinToString("\n\n")
 
             val selectedProvider = uiState.value.settings.aiProvider
-
-            if (runMode == ChatMode.PICTURE) {
-                val imageDataUrl = aiRepo.generatePictureDataUrl(
-                    prompt = content,
-                    provider = selectedProvider
-                )
-                val reply = ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = "assistant",
-                    content = "",
-                    mode = ChatMode.PICTURE,
-                    imageUrl = imageDataUrl,
-                    createdAt = System.currentTimeMillis()
-                )
-                val completedThread = seeded.copy(
-                    updatedAt = System.currentTimeMillis(),
-                    messages = seeded.messages + reply
-                )
-                draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
-                initialSyncJob?.cancelAndJoin()
-                cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
-                    draftFlow.update {
-                        it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
-                    }
-                }
-                cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
-                    Log.w(TAG, "Failed setting activeThreadId after picture generation", error)
-                }
-                return@launch
-            }
 
             val usableHistory = seeded.messages.dropLast(1).filterIndexed { index, msg ->
                 if (msg.failed) return@filterIndexed false
@@ -903,6 +875,7 @@ class StudioViewModel(
             it.copy(
                 confirmClear = false,
                 draft = "",
+                draftRevision = it.draftRevision + 1,
                 pendingImage = null,
                 pendingFiles = emptyList(),
                 editId = null,
@@ -1167,7 +1140,6 @@ class StudioViewModel(
                 val reply = messages[i]
                 if (reply.role != "assistant") break
                 if (reply.mode != null) return reply.mode
-                if (!reply.imageUrl.isNullOrEmpty() || reply.imageDropped) return ChatMode.PICTURE
                 if (!reply.appHtml.isNullOrEmpty() || reply.appTruncated || reply.appDropped) return ChatMode.APP
                 break
             }

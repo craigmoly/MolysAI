@@ -9,11 +9,10 @@
     <string name="no_matching_chats">No chats match your search.</string>
     <string name="no_chats_yet">No chats yet.</string>
     <string name="empty_headline">Ask clearly. Get a straight answer.</string>
-    <string name="empty_subtitle_default">Chat, pictures, and a voice you can read replies back with. Synced privately to your account.</string>
+    <string name="empty_subtitle_default">Chat, photos, and a voice you can read replies back with. Synced privately to your account.</string>
     <string name="empty_subtitle_app">Add a zip of notes or source. MolysAI builds one page you can use here.</string>
     <string name="empty_tier_note">Powered by Gemini through Firebase AI Logic with App Check.</string>
     <string name="placeholder_ask">Ask anything</string>
-    <string name="placeholder_picture">Describe the picture</string>
     <string name="placeholder_voice">Speak, or type</string>
     <string name="placeholder_app">Describe the app, or add a zip</string>
     <string name="add_files">Add files</string>
@@ -26,7 +25,6 @@
     <string name="cancel">Cancel</string>
     <string name="voice_search">Voice search</string>
     <string name="stop_listening">Stop listening</string>
-    <string name="one_picture">One picture</string>
     <string name="molys_disclaimer">MolysAI can be wrong</string>
     <string name="send">Send</string>
     <string name="stop">Stop</string>

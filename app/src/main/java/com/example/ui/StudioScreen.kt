@@ -622,6 +622,7 @@ private fun StudioMainPane(
                 ComposerBar(
                     mode = state.mode,
                     draft = state.draft,
+                    draftRevision = state.draftRevision,
                     pendingImage = state.pendingImage,
                     pendingFiles = state.pendingFiles,
                     busy = state.busy,
@@ -729,14 +730,12 @@ private fun StudioMainPane(
                     if (state.busy) {
                         item(key = "working_stream") {
                             if (state.workingText.isNotBlank() &&
-                                state.busyMode != ChatMode.PICTURE &&
                                 state.busyMode != ChatMode.APP &&
                                 state.workingText != "Working"
                             ) {
                                 MarkdownText(source = state.workingText)
                             } else {
                                 val thinkingLabel = when (state.busyMode) {
-                                    ChatMode.PICTURE -> "Creating picture…"
                                     ChatMode.APP -> "Building app…"
                                     else -> "Thinking…"
                                 }

@@ -36,13 +36,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -147,7 +153,10 @@ fun SidebarContent(
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            if (query.isEmpty()) {
+            var searchFieldValue by remember {
+                mutableStateOf(TextFieldValue(text = query, selection = TextRange(query.length)))
+            }
+            if (searchFieldValue.text.isEmpty()) {
                 Text(
                     text = stringResource(R.string.search_placeholder),
                     style = MaterialTheme.typography.bodyMedium,
@@ -155,8 +164,14 @@ fun SidebarContent(
                 )
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = searchFieldValue,
+                onValueChange = { updated ->
+                    val previousText = searchFieldValue.text
+                    searchFieldValue = updated
+                    if (updated.text != previousText) {
+                        onQueryChange(updated.text)
+                    }
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.foreground),
                 cursorBrush = SolidColor(palette.accent),

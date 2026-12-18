@@ -1,6 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +35,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +54,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -64,6 +76,7 @@ import com.example.ui.theme.LocalMolysPalette
 fun ComposerBar(
     mode: ChatMode,
     draft: String,
+    draftRevision: Int,
     pendingImage: ImageAttachment?,
     pendingFiles: List<AttachedFile>,
     busy: Boolean,
@@ -87,31 +100,39 @@ fun ComposerBar(
     val palette = LocalMolysPalette.current
     var attachMenuOpen by remember { mutableStateOf(false) }
 
-    val canSend = !attaching && if (mode == ChatMode.PICTURE) {
-        draft.trim().length >= 2
-    } else {
-        draft.trim().isNotEmpty() || pendingImage != null || pendingFiles.isNotEmpty()
+    // Keep IME state synchronous in the composable so async StateFlow emissions
+    // never overwrite in-flight keystrokes or duplicate composing characters.
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = draft, selection = TextRange(draft.length)))
+    }
+    LaunchedEffect(draftRevision) {
+        if (textFieldValue.text != draft) {
+            textFieldValue = TextFieldValue(text = draft, selection = TextRange(draft.length))
+        }
     }
 
+    val canSend = !attaching && (
+        textFieldValue.text.trim().isNotEmpty() || pendingImage != null || pendingFiles.isNotEmpty()
+    )
+
     val placeholder = when (mode) {
-        ChatMode.PICTURE -> stringResource(R.string.placeholder_picture)
         ChatMode.VOICE -> stringResource(R.string.placeholder_voice)
         ChatMode.APP -> stringResource(R.string.placeholder_app)
         ChatMode.ASK -> stringResource(R.string.placeholder_ask)
     }
 
-    val composerBorderBrush = rememberShimmerBrush(
-        edgeColor = palette.accent.copy(alpha = 0.35f),
-        peakColor = if (busy || listening) palette.limeGlow else palette.accent,
-        spanPx = 900f,
-        highlightWidthPx = 240f
+    val borderTransition = rememberInfiniteTransition(label = "composer_border_shimmer")
+    val borderShiftState = borderTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "composer_border_shift"
     )
-    val placeholderShimmerBrush = rememberShimmerBrush(
-        edgeColor = palette.faint,
-        peakColor = palette.foreground,
-        spanPx = 560f,
-        highlightWidthPx = 140f
-    )
+    val borderEdgeColor = palette.accent.copy(alpha = 0.35f)
+    val borderPeakColor = if (busy || listening) palette.limeGlow else palette.accent
 
     Column(
         modifier = modifier
@@ -158,10 +179,24 @@ fun ComposerBar(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.composerSurface)
-                .border(
-                    BorderStroke(1.dp, composerBorderBrush),
-                    RoundedCornerShape(18.dp)
-                )
+                .drawWithContent {
+                    drawContent()
+                    val strokePx = 1.dp.toPx()
+                    val half = strokePx * 0.5f
+                    val centerX = borderShiftState.value * size.width
+                    val spread = (size.width * 0.28f).coerceAtLeast(120f)
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(borderEdgeColor, borderPeakColor, borderEdgeColor),
+                            start = Offset(centerX - spread, 0f),
+                            end = Offset(centerX + spread, 0f)
+                        ),
+                        topLeft = Offset(half, half),
+                        size = size.copy(width = size.width - strokePx, height = size.height - strokePx),
+                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                        style = Stroke(width = strokePx)
+                    )
+                }
                 .padding(8.dp)
         ) {
             Row(
@@ -292,15 +327,18 @@ fun ComposerBar(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (draft.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = MaterialTheme.typography.bodyLarge.copy(brush = placeholderShimmerBrush)
-                        )
+                    if (textFieldValue.text.isEmpty()) {
+                        ShimmerPlaceholderText(text = placeholder)
                     }
                     BasicTextField(
-                        value = draft,
-                        onValueChange = onDraftChange,
+                        value = textFieldValue,
+                        onValueChange = { updated ->
+                            val previousText = textFieldValue.text
+                            textFieldValue = updated
+                            if (updated.text != previousText) {
+                                onDraftChange(updated.text)
+                            }
+                        },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.foreground),
                         cursorBrush = SolidColor(palette.accent),
                         modifier = Modifier
@@ -397,24 +435,6 @@ fun ComposerBar(
                     ) {
                         Text(stringResource(R.string.cancel), color = palette.muted)
                     }
-                } else if (mode == ChatMode.PICTURE) {
-                    Row(
-                        modifier = Modifier.padding(start = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Image,
-                            contentDescription = null,
-                            tint = palette.faint,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.one_picture),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.faint
-                        )
-                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -465,4 +485,19 @@ fun ComposerBar(
             }
         }
     }
+}
+
+@Composable
+private fun ShimmerPlaceholderText(text: String) {
+    val palette = LocalMolysPalette.current
+    val brush = rememberShimmerBrush(
+        edgeColor = palette.faint,
+        peakColor = palette.foreground,
+        spanPx = 560f,
+        highlightWidthPx = 140f
+    )
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge.copy(brush = brush)
+    )
 }

@@ -27,7 +27,6 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -143,7 +142,6 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ModePill(icon = Icons.AutoMirrored.Filled.Chat, label = "Ask")
-                ModePill(icon = Icons.Filled.Image, label = "Picture")
                 ModePill(icon = Icons.Filled.GraphicEq, label = "Voice")
                 ModePill(icon = Icons.Filled.Code, label = "App")
             }
