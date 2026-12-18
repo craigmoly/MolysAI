@@ -17,6 +17,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "MOLYSAI_API_BASE_URL", "\"https://molysai-api.craigmoly.workers.dev\"")
     }
 
     signingConfigs {
