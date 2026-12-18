@@ -113,7 +113,8 @@ class StudioViewModel(
         val transferNotice: String? = null,
         val expandedApps: Set<String> = emptySet(),
         val fullscreenAppHtml: String? = null,
-        val fullscreenImageUrl: String? = null
+        val fullscreenImageUrl: String? = null,
+        val optimisticThread: ChatThread? = null
     )
 
     private val draftFlow = MutableStateFlow(DraftState())
@@ -190,8 +191,19 @@ class StudioViewModel(
         localSettingsRepo.aiProvider,
         draftFlow
     ) { threads, profile, aiProvider, local ->
-        val activeId = profile?.activeThreadId?.takeIf { it.isNotBlank() }
-        val resolvedActive = threads.firstOrNull { it.id == activeId }
+        val profileActiveId = profile?.activeThreadId?.takeIf { it.isNotBlank() }
+        val resolvedActive = threads.firstOrNull { it.id == profileActiveId }
+        // Keep a newly submitted turn visible immediately while Firestore syncs.
+        // Prefer the cloud copy once it contains at least as many messages.
+        val optimistic = local.optimisticThread
+        val activeThread = when {
+            optimistic == null -> resolvedActive
+            resolvedActive == null -> optimistic
+            optimistic.id != resolvedActive.id -> resolvedActive
+            resolvedActive.messages.size >= optimistic.messages.size -> resolvedActive
+            else -> optimistic
+        }
+        val activeId = activeThread?.id ?: profileActiveId
         val settings = AppSettings(
             speakReplies = profile?.speakReplies ?: false,
             voice = VoiceOption.fromId(profile?.voice),
@@ -209,8 +221,8 @@ class StudioViewModel(
         StudioUiState(
             threads = threads,
             visibleThreads = visible,
-            activeThread = resolvedActive,
-            activeId = resolvedActive?.id ?: activeId?.takeIf { threads.any { t -> t.id == activeId } },
+            activeThread = activeThread,
+            activeId = activeThread?.id ?: activeId,
             settings = settings,
             query = local.query,
             mode = local.mode,
@@ -651,6 +663,7 @@ class StudioViewModel(
 
         draftFlow.update {
             it.copy(
+                optimisticThread = seeded,
                 busy = true,
                 busyMode = runMode,
                 error = null,
