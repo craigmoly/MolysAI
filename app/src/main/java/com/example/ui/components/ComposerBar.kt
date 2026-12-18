@@ -231,6 +231,15 @@ fun ComposerBar(
                 }
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+            WinterPondScene(
+                active = busy || listening,
+                height = 74.dp,
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .testTag("composer_winter_scene")
+            )
+
             if (pendingImage != null && pendingImage.dataUrl.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -310,42 +319,31 @@ fun ComposerBar(
                 }
             }
 
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp, max = 160.dp)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                AnimatedMolysEmblem(
-                    active = busy || listening,
-                    size = 36.dp,
-                    modifier = Modifier.testTag("composer_animated_emblem")
-                )
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (textFieldValue.text.isEmpty()) {
-                        ShimmerPlaceholderText(text = placeholder)
-                    }
-                    BasicTextField(
-                        value = textFieldValue,
-                        onValueChange = { updated ->
-                            val previousText = textFieldValue.text
-                            textFieldValue = updated
-                            if (updated.text != previousText) {
-                                onDraftChange(updated.text)
-                            }
-                        },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.foreground),
-                        cursorBrush = SolidColor(palette.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("composer_input")
-                    )
+                if (textFieldValue.text.isEmpty()) {
+                    ShimmerPlaceholderText(text = placeholder)
                 }
+                BasicTextField(
+                    value = textFieldValue,
+                    onValueChange = { updated ->
+                        val previousText = textFieldValue.text
+                        textFieldValue = updated
+                        if (updated.text != previousText) {
+                            onDraftChange(updated.text)
+                        }
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.foreground),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("composer_input")
+                )
             }
 
             Row(
