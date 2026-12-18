@@ -196,15 +196,6 @@ fun ComposerBar(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            WinterPondScene(
-                active = busy || listening,
-                height = 74.dp,
-                modifier = Modifier
-                    .padding(horizontal = 2.dp)
-                    .testTag("composer_winter_scene")
-            )
-
             if (pendingImage != null && pendingImage.dataUrl.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -284,28 +275,39 @@ fun ComposerBar(
                 }
             }
 
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp, max = 160.dp)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (draft.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyLarge.copy(brush = placeholderShimmerBrush)
+                AnimatedMolysEmblem(
+                    active = busy || listening,
+                    size = 36.dp,
+                    modifier = Modifier.testTag("composer_animated_emblem")
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (draft.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyLarge.copy(brush = placeholderShimmerBrush)
+                        )
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.foreground),
+                        cursorBrush = SolidColor(palette.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("composer_input")
                     )
                 }
-                BasicTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.foreground),
-                    cursorBrush = SolidColor(palette.accent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("composer_input")
-                )
             }
 
             Row(
