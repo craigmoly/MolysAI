@@ -775,13 +775,12 @@ class StudioViewModel(
                     appTruncated = appTruncated,
                     createdAt = System.currentTimeMillis()
                 )
-                cloudRepo.saveThread(
-                    currentUserId,
-                    seeded.copy(
-                        updatedAt = System.currentTimeMillis(),
-                        messages = seeded.messages + reply
-                    )
-                ).onFailure { error ->
+                val completedThread = seeded.copy(
+                    updatedAt = System.currentTimeMillis(),
+                    messages = seeded.messages + reply
+                )
+                draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
+                cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
                     draftFlow.update {
                         it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
                     }
@@ -820,13 +819,14 @@ class StudioViewModel(
             failed = true,
             createdAt = System.currentTimeMillis()
         )
-        cloudRepo.saveThread(
-            currentUserId,
-            seeded.copy(
-                updatedAt = System.currentTimeMillis(),
-                messages = seeded.messages + failed
-            )
+        val failedThread = seeded.copy(
+            updatedAt = System.currentTimeMillis(),
+            messages = seeded.messages + failed
         )
+        draftFlow.update { it.copy(optimisticThread = failedThread, error = message) }
+        cloudRepo.saveThread(currentUserId, failedThread).onFailure { error ->
+            Log.e(TAG, "Failed to save visible AI error to Firestore", error)
+        }
     }
 
     fun updateVoice(voice: VoiceOption) {
