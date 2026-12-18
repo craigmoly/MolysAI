@@ -678,7 +678,8 @@ class StudioViewModel(
         }
 
         val job = viewModelScope.launch {
-            profileReadyJob.join()
+            try {
+                profileReadyJob.join()
             cloudRepo.saveThread(currentUserId, seeded).onFailure { error ->
                 Log.w(TAG, "Failed saving initial user turn to Firestore", error)
             }
@@ -713,7 +714,6 @@ class StudioViewModel(
 
             val selectedProvider = uiState.value.settings.aiProvider
 
-            try {
                 if (runMode == ChatMode.PICTURE) {
                     val imageDataUrl = aiRepo.generatePictureDataUrl(
                         prompt = content,
