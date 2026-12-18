@@ -151,7 +151,7 @@ class MolysAiRepository(
         latestPromptText: String,
         latestImage: ImageAttachment?,
         isAppMode: Boolean,
-        provider: AiProvider = AiProvider.FIREBASE,
+        provider: AiProvider = AiProvider.WORKER,
         onAccumulatedText: (String) -> Unit
     ): String {
         if (latestImage != null) {
@@ -215,7 +215,7 @@ class MolysAiRepository(
 
     suspend fun generatePictureDataUrl(
         prompt: String,
-        provider: AiProvider = AiProvider.FIREBASE
+        provider: AiProvider = AiProvider.WORKER
     ): String {
         if (provider == AiProvider.CLOUDFLARE) {
             return cloudflareClient.generatePictureDataUrl(prompt)
