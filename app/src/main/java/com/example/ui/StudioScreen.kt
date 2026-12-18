@@ -85,7 +85,7 @@ import com.example.ui.components.MolysMark
 import com.example.ui.components.SandboxWebPreview
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SidebarContent
-import com.example.ui.components.WorkingShimmerLabel
+import com.example.ui.components.ThinkingBox
 import com.example.ui.theme.LocalMolysPalette
 import com.example.ui.theme.NewsreaderFontFamily
 import com.example.viewmodel.StudioUiState
@@ -735,7 +735,12 @@ private fun StudioMainPane(
                             ) {
                                 MarkdownText(source = state.workingText)
                             } else {
-                                WorkingShimmerLabel()
+                                val thinkingLabel = when (state.busyMode) {
+                                    ChatMode.PICTURE -> "Creating picture…"
+                                    ChatMode.APP -> "Building app…"
+                                    else -> "Thinking…"
+                                }
+                                ThinkingBox(label = thinkingLabel)
                             }
                         }
                     }
