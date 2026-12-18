@@ -31,8 +31,7 @@ enum class VoiceOption(val id: String, val label: String) {
 
 @Serializable
 enum class AiProvider(val id: String, val label: String) {
-    WORKER("worker", "MolysAI Secure Service"),
-    CLOUDFLARE("cloudflare", "Cloudflare Workers AI");
+    WORKER("worker", "MolysAI Secure Service");
 
     companion object {
         fun fromId(value: String?): AiProvider =
