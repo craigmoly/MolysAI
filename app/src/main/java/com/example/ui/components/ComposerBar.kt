@@ -100,6 +100,19 @@ fun ComposerBar(
         ChatMode.ASK -> stringResource(R.string.placeholder_ask)
     }
 
+    val composerBorderBrush = rememberShimmerBrush(
+        edgeColor = palette.accent.copy(alpha = 0.35f),
+        peakColor = if (busy || listening) palette.limeGlow else palette.accent,
+        spanPx = 900f,
+        highlightWidthPx = 240f
+    )
+    val placeholderShimmerBrush = rememberShimmerBrush(
+        edgeColor = palette.faint,
+        peakColor = palette.foreground,
+        spanPx = 560f,
+        highlightWidthPx = 140f
+    )
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -146,7 +159,7 @@ fun ComposerBar(
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.composerSurface)
                 .border(
-                    BorderStroke(1.dp, palette.accent.copy(alpha = 0.5f)),
+                    BorderStroke(1.dp, composerBorderBrush),
                     RoundedCornerShape(18.dp)
                 )
                 .padding(8.dp)
@@ -165,7 +178,7 @@ fun ComposerBar(
                         contentColor = if (selected) palette.accentForeground else palette.muted,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onModeChange(item) }
                             .testTag("mode_${item.wireName}")
@@ -182,6 +195,15 @@ fun ComposerBar(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            WinterPondScene(
+                active = busy || listening,
+                height = 74.dp,
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .testTag("composer_winter_scene")
+            )
 
             if (pendingImage != null && pendingImage.dataUrl.isNotEmpty()) {
                 Box(
@@ -272,8 +294,7 @@ fun ComposerBar(
                 if (draft.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.faint
+                        style = MaterialTheme.typography.bodyLarge.copy(brush = placeholderShimmerBrush)
                     )
                 }
                 BasicTextField(

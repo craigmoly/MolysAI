@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -398,7 +399,8 @@ class StudioViewModel(
                     draft = "",
                     pendingImage = null,
                     pendingFiles = emptyList(),
-                    editId = null
+                    editId = null,
+                    optimisticThread = if (it.optimisticThread?.id == id) null else it.optimisticThread
                 )
             }
         }
@@ -677,11 +679,12 @@ class StudioViewModel(
             )
         }
 
+        var initialSyncJob: Job? = null
         val job = viewModelScope.launch {
             try {
                 // Sync the optimistic user turn in the background. Chat generation must
                 // not wait for profile setup or Firestore availability.
-                viewModelScope.launch {
+                initialSyncJob = viewModelScope.launch {
                     try {
                         kotlinx.coroutines.withTimeout(8_000) {
                             profileReadyJob.join()
@@ -739,16 +742,19 @@ class StudioViewModel(
                     imageUrl = imageDataUrl,
                     createdAt = System.currentTimeMillis()
                 )
-                cloudRepo.saveThread(
-                    currentUserId,
-                    seeded.copy(
-                        updatedAt = System.currentTimeMillis(),
-                        messages = seeded.messages + reply
-                    )
-                ).onFailure { error ->
+                val completedThread = seeded.copy(
+                    updatedAt = System.currentTimeMillis(),
+                    messages = seeded.messages + reply
+                )
+                draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
+                initialSyncJob?.cancelAndJoin()
+                cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
                     draftFlow.update {
                         it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
                     }
+                }
+                cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
+                    Log.w(TAG, "Failed setting activeThreadId after picture generation", error)
                 }
                 return@launch
             }
@@ -792,25 +798,30 @@ class StudioViewModel(
                 messages = seeded.messages + reply
             )
             draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
+            initialSyncJob?.cancelAndJoin()
             cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
                 draftFlow.update {
                     it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
                 }
+            }
+            cloudRepo.setActiveThreadId(currentUserId, threadId).onFailure { error ->
+                Log.w(TAG, "Failed setting activeThreadId after reply", error)
             }
 
             if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
                 voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
             }
             } catch (e: CancellationException) {
+                initialSyncJob?.cancel()
                 throw e
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI request timed out", e)
-                saveFailedReply(seeded, runMode, "MolysAI timed out waiting for a reply. Try again.")
+                saveFailedReply(seeded, runMode, "MolysAI timed out waiting for a reply. Try again.", initialSyncJob)
             } catch (e: Exception) {
                 Log.e(TAG, "AI request failed", e)
                 val message = e.localizedMessage?.takeIf { it.isNotBlank() }
                     ?: "Something did not go through."
-                saveFailedReply(seeded, runMode, message)
+                saveFailedReply(seeded, runMode, message, initialSyncJob)
             } finally {
                 if (activeRunJob === coroutineContext[Job]) {
                     activeRunJob = null
@@ -821,7 +832,13 @@ class StudioViewModel(
         activeRunJob = job
     }
 
-    private suspend fun saveFailedReply(seeded: ChatThread, runMode: ChatMode, message: String) {
+    private suspend fun saveFailedReply(
+        seeded: ChatThread,
+        runMode: ChatMode,
+        message: String,
+        initialSyncJob: Job? = null
+    ) {
+        initialSyncJob?.cancelAndJoin()
         draftFlow.update { it.copy(error = message) }
         val failed = ChatMessage(
             id = UUID.randomUUID().toString(),
@@ -889,6 +906,7 @@ class StudioViewModel(
                 pendingImage = null,
                 pendingFiles = emptyList(),
                 editId = null,
+                optimisticThread = null,
                 error = null
             )
         }

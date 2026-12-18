@@ -154,14 +154,6 @@ class MolysAiRepository(
         provider: AiProvider = AiProvider.WORKER,
         onAccumulatedText: (String) -> Unit
     ): String {
-        if (latestImage != null) {
-            throw IllegalStateException("Photo analysis is not yet supported by the secure OpenAI chat service.")
-        }
-        return workerClient.reply(
-            history = historyMessages,
-            prompt = latestPromptText,
-            onText = onAccumulatedText
-        )
         val historyContent = historyMessages.map { msg ->
             val role = if (msg.role == "user") "user" else "model"
             val text = when {

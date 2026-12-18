@@ -203,7 +203,7 @@ private fun CodeBlockView(block: MdBlock.CodeBlock) {
             )
             TextButton(
                 onClick = { clipboard.setText(AnnotatedString(block.code)) },
-                modifier = Modifier.height(32.dp)
+                modifier = Modifier.height(48.dp)
             ) {
                 Text(
                     text = "Copy",

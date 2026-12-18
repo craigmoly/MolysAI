@@ -94,6 +94,10 @@ fun SandboxWebPreview(
                     webView.tag = securedHtml
                     webView.loadDataWithBaseURL("about:blank", securedHtml, "text/html", "UTF-8", null)
                 }
+            },
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.destroy()
             }
         )
     }

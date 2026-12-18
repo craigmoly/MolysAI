@@ -156,7 +156,7 @@ fun StudioScreen(
     }
 
     val savePictureLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("image/png")
+        contract = ActivityResultContracts.CreateDocument("image/jpeg")
     ) { uri ->
         val url = pendingSaveImageUrl
         pendingSaveImageUrl = null
@@ -270,7 +270,8 @@ fun StudioScreen(
                     },
                     onSavePicture = { url ->
                         pendingSaveImageUrl = url
-                        savePictureLauncher.launch("molysai-picture.png")
+                        val ext = if (url.startsWith("data:image/png", ignoreCase = true)) "png" else "jpg"
+                        savePictureLauncher.launch("molysai-picture.$ext")
                     },
                     onSharePicture = { url ->
                         viewModel.createShareImageIntent(url)?.let { shareIntent ->
@@ -366,7 +367,8 @@ fun StudioScreen(
                     },
                     onSavePicture = { url ->
                         pendingSaveImageUrl = url
-                        savePictureLauncher.launch("molysai-picture.png")
+                        val ext = if (url.startsWith("data:image/png", ignoreCase = true)) "png" else "jpg"
+                        savePictureLauncher.launch("molysai-picture.$ext")
                     },
                     onSharePicture = { url ->
                         viewModel.createShareImageIntent(url)?.let { shareIntent ->

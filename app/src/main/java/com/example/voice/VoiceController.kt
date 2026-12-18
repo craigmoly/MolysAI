@@ -206,7 +206,9 @@ class VoiceController(
     }
 
     private fun configureTtsVoice(engine: TextToSpeech, voice: VoiceOption) {
-        val locale = if (voice == VoiceOption.NARRATOR || voice == VoiceOption.ATLAS) {
+        val wantsUk = voice == VoiceOption.NARRATOR || voice == VoiceOption.ATLAS
+        val ukStatus = if (wantsUk) engine.isLanguageAvailable(Locale.UK) else TextToSpeech.LANG_NOT_SUPPORTED
+        val locale = if (wantsUk && ukStatus >= TextToSpeech.LANG_AVAILABLE) {
             Locale.UK
         } else {
             Locale.getDefault()

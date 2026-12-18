@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-molysai-43c773f9-9605-4b8e-a766-69fa63d686b1",
+      "database": "ai-studio-android-molysai-c0c17d7a-69a6-44af-b9b0-f9116200f4c6",
       "rules": "firestore.rules"
     }
   ],

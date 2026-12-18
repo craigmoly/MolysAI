@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -61,26 +62,39 @@ fun MolysMark(
 }
 
 @Composable
-fun WorkingShimmerLabel(
-    text: String = "Working",
-    modifier: Modifier = Modifier
-) {
+fun rememberShimmerBrush(
+    edgeColor: androidx.compose.ui.graphics.Color? = null,
+    peakColor: androidx.compose.ui.graphics.Color? = null,
+    spanPx: Float = 600f,
+    highlightWidthPx: Float = 120f,
+    durationMillis: Int = 1500
+): Brush {
     val palette = LocalMolysPalette.current
+    val edge = edgeColor ?: palette.faint
+    val peak = peakColor ?: palette.foreground
     val transition = rememberInfiniteTransition(label = "working_shimmer")
     val shift by transition.animateFloat(
-        initialValue = -150f,
-        targetValue = 450f,
+        initialValue = -highlightWidthPx,
+        targetValue = spanPx + highlightWidthPx,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            animation = tween(durationMillis = durationMillis, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_x"
     )
-    val brush = Brush.linearGradient(
-        colors = listOf(palette.faint, palette.foreground, palette.faint),
-        start = Offset(shift - 120f, 0f),
-        end = Offset(shift + 120f, 0f)
+    return Brush.linearGradient(
+        colors = listOf(edge, peak, edge),
+        start = Offset(shift - highlightWidthPx, 0f),
+        end = Offset(shift + highlightWidthPx, 0f)
     )
+}
+
+@Composable
+fun WorkingShimmerLabel(
+    text: String = "Working",
+    modifier: Modifier = Modifier
+) {
+    val brush = rememberShimmerBrush(spanPx = 450f, highlightWidthPx = 120f)
     Text(
         text = text,
         style = TextStyle(
