@@ -714,81 +714,81 @@ class StudioViewModel(
 
             val selectedProvider = uiState.value.settings.aiProvider
 
-                if (runMode == ChatMode.PICTURE) {
-                    val imageDataUrl = aiRepo.generatePictureDataUrl(
-                        prompt = content,
-                        provider = selectedProvider
-                    )
-                    val reply = ChatMessage(
-                        id = UUID.randomUUID().toString(),
-                        role = "assistant",
-                        content = "",
-                        mode = ChatMode.PICTURE,
-                        imageUrl = imageDataUrl,
-                        createdAt = System.currentTimeMillis()
-                    )
-                    cloudRepo.saveThread(
-                        currentUserId,
-                        seeded.copy(
-                            updatedAt = System.currentTimeMillis(),
-                            messages = seeded.messages + reply
-                        )
-                    ).onFailure { error ->
-                        draftFlow.update {
-                            it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
-                        }
-                    }
-                    return@launch
-                }
-
-                val usableHistory = seeded.messages.dropLast(1).filterIndexed { index, msg ->
-                    if (msg.failed) return@filterIndexed false
-                    val next = seeded.messages.getOrNull(index + 1)
-                    !(msg.role == "user" && next?.role == "assistant" && next.failed)
-                }.takeLast(19)
-
-                val replyId = UUID.randomUUID().toString()
-                val assembled = aiRepo.streamReply(
-                    historyMessages = usableHistory,
-                    latestPromptText = modelText,
-                    latestImage = attachment,
-                    isAppMode = runMode == ChatMode.APP,
-                    provider = selectedProvider,
-                    onAccumulatedText = { partial ->
-                        draftFlow.update { it.copy(workingText = partial) }
-                    }
+            if (runMode == ChatMode.PICTURE) {
+                val imageDataUrl = aiRepo.generatePictureDataUrl(
+                    prompt = content,
+                    provider = selectedProvider
                 )
-
-                val built = if (runMode == ChatMode.APP) {
-                    MolysAiRepository.extractAppHtml(assembled)
-                } else {
-                    null
-                }
-                val appTruncated = runMode == ChatMode.APP && (built?.truncated == true)
-
                 val reply = ChatMessage(
-                    id = replyId,
+                    id = UUID.randomUUID().toString(),
                     role = "assistant",
-                    content = assembled,
-                    mode = runMode,
-                    appHtml = if (appTruncated) null else built?.html?.takeIf { it.isNotEmpty() },
-                    appTruncated = appTruncated,
+                    content = "",
+                    mode = ChatMode.PICTURE,
+                    imageUrl = imageDataUrl,
                     createdAt = System.currentTimeMillis()
                 )
-                val completedThread = seeded.copy(
-                    updatedAt = System.currentTimeMillis(),
-                    messages = seeded.messages + reply
-                )
-                draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
-                cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
+                cloudRepo.saveThread(
+                    currentUserId,
+                    seeded.copy(
+                        updatedAt = System.currentTimeMillis(),
+                        messages = seeded.messages + reply
+                    )
+                ).onFailure { error ->
                     draftFlow.update {
                         it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
                     }
                 }
+                return@launch
+            }
 
-                if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
-                    voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
+            val usableHistory = seeded.messages.dropLast(1).filterIndexed { index, msg ->
+                if (msg.failed) return@filterIndexed false
+                val next = seeded.messages.getOrNull(index + 1)
+                !(msg.role == "user" && next?.role == "assistant" && next.failed)
+            }.takeLast(19)
+
+            val replyId = UUID.randomUUID().toString()
+            val assembled = aiRepo.streamReply(
+                historyMessages = usableHistory,
+                latestPromptText = modelText,
+                latestImage = attachment,
+                isAppMode = runMode == ChatMode.APP,
+                provider = selectedProvider,
+                onAccumulatedText = { partial ->
+                    draftFlow.update { it.copy(workingText = partial) }
                 }
+            )
+
+            val built = if (runMode == ChatMode.APP) {
+                MolysAiRepository.extractAppHtml(assembled)
+            } else {
+                null
+            }
+            val appTruncated = runMode == ChatMode.APP && (built?.truncated == true)
+
+            val reply = ChatMessage(
+                id = replyId,
+                role = "assistant",
+                content = assembled,
+                mode = runMode,
+                appHtml = if (appTruncated) null else built?.html?.takeIf { it.isNotEmpty() },
+                appTruncated = appTruncated,
+                createdAt = System.currentTimeMillis()
+            )
+            val completedThread = seeded.copy(
+                updatedAt = System.currentTimeMillis(),
+                messages = seeded.messages + reply
+            )
+            draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
+            cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
+                draftFlow.update {
+                    it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
+                }
+            }
+
+            if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
+                voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
+            }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TimeoutCancellationException) {
