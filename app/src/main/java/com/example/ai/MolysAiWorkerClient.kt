@@ -60,7 +60,7 @@ class MolysAiWorkerClient(
             "content",
             "You are MolysAI, a helpful assistant. Be precise, calm and direct. Use Markdown when useful. Match the user's language."
         ))
-        history.takeLast(19).forEach { message ->
+        history.takeLast(18).forEach { message ->
             val role = if (message.role == "user") "user" else "assistant"
             val content = when {
                 message.role == "assistant" && (message.appHtml != null || message.appTruncated || message.appDropped) ->
@@ -71,9 +71,8 @@ class MolysAiWorkerClient(
             }
             messages.put(JSONObject().put("role", role).put("content", content))
         }
-        if (messages.length() >= 20) {
-            while (messages.length() > 20) messages.remove(1)
-        }
+        // Keep the system instruction and latest prompt inside the Worker 20-message limit.
+        while (messages.length() >= 20) messages.remove(1)
         messages.put(JSONObject().put("role", "user").put("content", prompt.ifBlank { "Hello" }))
 
         val body = JSONObject().put("messages", messages).toString()
