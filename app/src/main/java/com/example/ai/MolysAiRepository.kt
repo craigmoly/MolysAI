@@ -58,6 +58,9 @@ class MolysAiRepository(
     private val workerClient: MolysAiWorkerClient = MolysAiWorkerClient()
 ) {
 
+    @Suppress("unused")
+    fun isCloudflareConfigured(): Boolean = false
+
     private val systemPrompt = content("system") {
         text(
             "You are MolysAI, the assistant in the MolysAI studio. Be precise, calm, and direct. " +
