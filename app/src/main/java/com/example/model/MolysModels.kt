@@ -31,12 +31,12 @@ enum class VoiceOption(val id: String, val label: String) {
 
 @Serializable
 enum class AiProvider(val id: String, val label: String) {
-    FIREBASE("firebase", "Gemini (Firebase AI)"),
+    WORKER("worker", "MolysAI Secure Service"),
     CLOUDFLARE("cloudflare", "Cloudflare Workers AI");
 
     companion object {
         fun fromId(value: String?): AiProvider =
-            entries.firstOrNull { it.id == value } ?: FIREBASE
+            entries.firstOrNull { it.id == value } ?: WORKER
     }
 }
 
@@ -83,5 +83,5 @@ data class ChatThread(
 data class AppSettings(
     val speakReplies: Boolean = false,
     val voice: VoiceOption = VoiceOption.NARRATOR,
-    val aiProvider: AiProvider = AiProvider.FIREBASE
+    val aiProvider: AiProvider = AiProvider.WORKER
 )
