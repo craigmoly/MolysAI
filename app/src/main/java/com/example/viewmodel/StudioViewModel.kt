@@ -350,6 +350,7 @@ class StudioViewModel(
         draftFlow.update {
             it.copy(
                 editId = null,
+                optimisticThread = null,
                 error = null,
                 draft = "",
                 pendingImage = null,
@@ -374,6 +375,7 @@ class StudioViewModel(
                 pendingFiles = emptyList(),
                 pendingImage = null,
                 editId = null,
+                optimisticThread = null,
                 error = null,
                 confirmDeleteId = null
             )
