@@ -20,7 +20,7 @@ enum class VoiceOption(val id: String, val label: String) {
     ATLAS("atlas", "Atlas"),
     AURORA("aurora", "Aurora"),
     CELESTE("celeste", "Celeste"),
-    NARRATOR("narrator", "Narrator");
+    NARRATOR("narrator", "Molly's AI");
 
     companion object {
         fun fromId(value: String?): VoiceOption =
