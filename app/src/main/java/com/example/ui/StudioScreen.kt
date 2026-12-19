@@ -749,21 +749,6 @@ private fun StudioMainPane(
                         style = MaterialTheme.typography.bodyLarge,
                         color = palette.muted
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.card)
-                            .border(BorderStroke(1.dp, palette.line), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.empty_tier_note),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.muted
-                        )
-                    }
                 }
             } else {
                 LazyColumn(

@@ -11,7 +11,6 @@
     <string name="empty_headline">Ask clearly. Get a straight answer.</string>
     <string name="empty_subtitle_default">Chat, photos, and a voice you can read replies back with. Synced privately to your account.</string>
     <string name="empty_subtitle_app">Add a zip of notes or source. MolysAI builds one page you can use here.</string>
-    <string name="empty_tier_note">Powered by Gemini through Firebase AI Logic with App Check.</string>
     <string name="placeholder_ask">Ask anything</string>
     <string name="placeholder_voice">Speak, or type</string>
     <string name="placeholder_app">Describe the app, or add a zip</string>

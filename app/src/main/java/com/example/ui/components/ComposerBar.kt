@@ -1,11 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,12 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -98,7 +89,20 @@ fun ComposerBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalMolysPalette.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var attachMenuOpen by remember { mutableStateOf(false) }
+
+    val dismissKeyboard: () -> Unit = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+
+    LaunchedEffect(busy) {
+        if (busy) {
+            dismissKeyboard()
+        }
+    }
 
     // Keep IME state synchronous in the composable so async StateFlow emissions
     // never overwrite in-flight keystrokes or duplicate composing characters.
@@ -120,19 +124,6 @@ fun ComposerBar(
         ChatMode.APP -> stringResource(R.string.placeholder_app)
         ChatMode.ASK -> stringResource(R.string.placeholder_ask)
     }
-
-    val borderTransition = rememberInfiniteTransition(label = "composer_border_shimmer")
-    val borderShiftState = borderTransition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "composer_border_shift"
-    )
-    val borderEdgeColor = palette.accent.copy(alpha = 0.35f)
-    val borderPeakColor = if (busy || listening) palette.limeGlow else palette.accent
 
     Column(
         modifier = modifier
@@ -174,73 +165,49 @@ fun ComposerBar(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(palette.composerSurface)
-                .drawWithContent {
-                    drawContent()
-                    val strokePx = 1.dp.toPx()
-                    val half = strokePx * 0.5f
-                    val centerX = borderShiftState.value * size.width
-                    val spread = (size.width * 0.28f).coerceAtLeast(120f)
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(borderEdgeColor, borderPeakColor, borderEdgeColor),
-                            start = Offset(centerX - spread, 0f),
-                            end = Offset(centerX + spread, 0f)
-                        ),
-                        topLeft = Offset(half, half),
-                        size = size.copy(width = size.width - strokePx, height = size.height - strokePx),
-                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                        style = Stroke(width = strokePx)
-                    )
-                }
-                .padding(8.dp)
+        FrozenAskBoxOverlay(
+            active = busy || listening,
+            cornerRadius = 18.dp,
+            modifier = Modifier.testTag("composer_frozen_overlay")
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
             ) {
-                ChatMode.entries.forEach { item ->
-                    val selected = mode == item
-                    Surface(
-                        color = if (selected) palette.accent else palette.composerSurface,
-                        contentColor = if (selected) palette.accentForeground else palette.muted,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onModeChange(item) }
-                            .testTag("mode_${item.wireName}")
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ChatMode.entries.forEach { item ->
+                        val selected = mode == item
+                        Surface(
+                            color = if (selected) palette.accent else palette.composerSurface,
+                            contentColor = if (selected) palette.accentForeground else palette.muted,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onModeChange(item) }
+                                .testTag("mode_${item.wireName}")
                         ) {
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            WinterPondScene(
-                active = busy || listening,
-                height = 74.dp,
-                modifier = Modifier
-                    .padding(horizontal = 2.dp)
-                    .testTag("composer_winter_scene")
-            )
-
-            if (pendingImage != null && pendingImage.dataUrl.isNotEmpty()) {
+                if (pendingImage != null && pendingImage.dataUrl.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -464,7 +431,10 @@ fun ComposerBar(
                     }
                 } else {
                     IconButton(
-                        onClick = onSubmit,
+                        onClick = {
+                            dismissKeyboard()
+                            onSubmit()
+                        },
                         enabled = canSend,
                         modifier = Modifier
                             .size(48.dp)
@@ -482,6 +452,7 @@ fun ComposerBar(
                 }
             }
         }
+    }
     }
 }
 
