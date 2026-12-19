@@ -80,6 +80,7 @@ fun SettingsDialog(
     onAiProviderSelected: (AiProvider) -> Unit,
     onVoiceSelected: (VoiceOption) -> Unit,
     onSpeakRepliesChanged: (Boolean) -> Unit,
+    onOpenConnectors: () -> Unit,
     onExportChats: () -> Unit,
     onImportChats: () -> Unit,
     onClearAll: () -> Unit,
@@ -398,6 +399,28 @@ fun SettingsDialog(
                     Text(
                         text = transferNotice,
                         style = MaterialTheme.typography.bodyMedium,
+                        color = palette.muted
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onOpenConnectors,
+                shape = RoundedCornerShape(10.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("open_connectors_button")
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("MolysAI Connectors")
+                    Text(
+                        "Connect GitHub and other services",
+                        style = MaterialTheme.typography.labelSmall,
                         color = palette.muted
                     )
                 }
