@@ -72,4 +72,5 @@
     <string name="app_check_debug_copied">Token copied</string>
     <string name="app_check_debug_pending">Generating token…</string>
     <string name="app_check_debug_unavailable">Send one message first to generate a token on this device.</string>
+    <string name="recaptcha_site_key" translatable="false">6Ld80EsuAAAAAOy5-1b1nIrPX_XhXDlv5oU7e0uW</string>
 </resources>
