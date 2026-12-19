@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +90,9 @@ import com.example.ui.components.SandboxWebPreview
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SidebarContent
 import com.example.ui.components.ThinkingBox
+import com.example.ui.components.LocalOpenYouTube
+import com.example.ui.components.YOUTUBE_HOME_URL
+import com.example.ui.components.YouTubeDialog
 import com.example.ui.theme.LocalMolysPalette
 import com.example.ui.theme.NewsreaderFontFamily
 import com.example.viewmodel.StudioUiState
@@ -110,6 +115,7 @@ fun StudioScreen(
 
     var settingsOpen by remember { mutableStateOf(false) }
     var connectorsOpen by remember { mutableStateOf(false) }
+    var youtubeUrl by remember { mutableStateOf<String?>(null) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
@@ -230,6 +236,7 @@ fun StudioScreen(
                 )
             }
     ) {
+        CompositionLocalProvider(LocalOpenYouTube provides { url -> youtubeUrl = url }) {
         val isWide = maxWidth >= 840.dp
 
         if (isWide) {
@@ -254,6 +261,7 @@ fun StudioScreen(
                     showMenuButton = false,
                     copiedMessageId = copiedMessageId,
                     onOpenDrawer = {},
+                    onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
@@ -351,6 +359,7 @@ fun StudioScreen(
                     showMenuButton = true,
                     copiedMessageId = copiedMessageId,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
@@ -402,6 +411,14 @@ fun StudioScreen(
                 )
             }
         }
+        }
+    }
+
+    youtubeUrl?.let { targetUrl ->
+        YouTubeDialog(
+            initialUrl = targetUrl,
+            onDismiss = { youtubeUrl = null }
+        )
     }
 
     if (settingsOpen) {
@@ -574,6 +591,7 @@ private fun StudioMainPane(
     showMenuButton: Boolean,
     copiedMessageId: String?,
     onOpenDrawer: () -> Unit,
+    onOpenYouTube: () -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
     onModeChange: (ChatMode) -> Unit,
@@ -647,6 +665,18 @@ private fun StudioMainPane(
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = onOpenYouTube,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("topbar_youtube_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SmartDisplay,
+                            contentDescription = stringResource(R.string.youtube_open),
+                            tint = palette.muted
+                        )
+                    }
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier

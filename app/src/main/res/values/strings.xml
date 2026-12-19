@@ -72,4 +72,17 @@
     <string name="app_check_debug_pending">Generating token…</string>
     <string name="app_check_debug_unavailable">Send one message first to generate a token on this device.</string>
     <string name="recaptcha_site_key" translatable="false">6Ld80EsuAAAAAOy5-1b1nIrPX_XhXDlv5oU7e0uW</string>
+    <string name="youtube_title">YouTube</string>
+    <string name="youtube_open">Open YouTube</string>
+    <string name="youtube_open_external">Open in browser or YouTube app</string>
+    <string name="youtube_search">Search YouTube</string>
+    <string name="youtube_search_placeholder">Search videos or paste YouTube link</string>
+    <string name="youtube_back">Back</string>
+    <string name="youtube_forward">Forward</string>
+    <string name="youtube_cat_home">Home</string>
+    <string name="youtube_cat_music">Music</string>
+    <string name="youtube_cat_live">Live</string>
+    <string name="youtube_cat_news">News</string>
+    <string name="youtube_cat_gaming">Gaming</string>
+    <string name="youtube_cat_tech">Tech</string>
 </resources>

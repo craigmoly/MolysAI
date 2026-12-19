@@ -290,6 +290,7 @@ private fun RichTextLine(
 ) {
     val palette = LocalMolysPalette.current
     val context = LocalContext.current
+    val openYouTube = LocalOpenYouTube.current
     val annotated = remember(text, palette) {
         buildInlineAnnotatedString(
             text = text,
@@ -305,8 +306,12 @@ private fun RichTextLine(
         onClick = { offset ->
             annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
                 .firstOrNull()?.let { ann ->
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ann.item)))
+                    if (openYouTube != null && isYouTubeUrl(ann.item)) {
+                        openYouTube(ann.item)
+                    } else {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ann.item)))
+                        }
                     }
                 }
         }
