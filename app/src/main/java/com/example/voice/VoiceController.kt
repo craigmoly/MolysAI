@@ -216,8 +216,9 @@ class VoiceController(
         engine.language = locale
         when (voice) {
             VoiceOption.NARRATOR -> {
-                engine.setSpeechRate(0.92f)
-                engine.setPitch(0.85f)
+                // Calm, measured British narration for Molly's AI.
+                engine.setSpeechRate(0.88f)
+                engine.setPitch(0.90f)
             }
             VoiceOption.ATLAS -> {
                 engine.setSpeechRate(0.98f)
@@ -262,6 +263,7 @@ class VoiceController(
         fun spokenText(text: String): String {
             return text
                 .replace(Regex("```[\\s\\S]*?```"), " ")
+                .replace(Regex("(?i)\\bMolysAI\\b"), "Molly's AI")
                 .replace(Regex("[`*#>_\\[\\]]"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
