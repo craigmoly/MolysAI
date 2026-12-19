@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Person
@@ -33,6 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -77,8 +80,10 @@ fun SettingsDialog(
     listening: Boolean,
     confirmClear: Boolean,
     transferNotice: String?,
+    isPreviewingVoice: Boolean,
     onAiProviderSelected: (AiProvider) -> Unit,
     onVoiceSelected: (VoiceOption) -> Unit,
+    onPreviewVoice: (VoiceOption) -> Unit,
     onSpeakRepliesChanged: (Boolean) -> Unit,
     onOpenConnectors: () -> Unit,
     onExportChats: () -> Unit,
@@ -241,51 +246,112 @@ fun SettingsDialog(
                 color = palette.foreground
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Box {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                        .clickable { voiceMenuExpanded = true }
-                        .padding(horizontal = 12.dp)
-                        .testTag("voice_selector_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = settings.voice.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.foreground
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
-                        contentDescription = null,
-                        tint = palette.muted
-                    )
-                }
-                DropdownMenu(
-                    expanded = voiceMenuExpanded,
-                    onDismissRequest = { voiceMenuExpanded = false },
-                    modifier = Modifier.background(palette.card2)
-                ) {
-                    VoiceOption.entries.forEach { voice ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = voice.label,
-                                    color = if (voice == settings.voice) palette.accent else palette.foreground
-                                )
-                            },
-                            onClick = {
-                                voiceMenuExpanded = false
-                                onVoiceSelected(voice)
-                            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                            .clickable { voiceMenuExpanded = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("voice_selector_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = settings.voice.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = palette.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = settings.voice.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDropDown,
+                            contentDescription = null,
+                            tint = palette.muted
                         )
                     }
+                    DropdownMenu(
+                        expanded = voiceMenuExpanded,
+                        onDismissRequest = { voiceMenuExpanded = false },
+                        modifier = Modifier.background(palette.card2)
+                    ) {
+                        VoiceOption.entries.forEach { voice ->
+                            val selected = voice == settings.voice
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = voice.label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = if (selected) palette.accent else palette.foreground
+                                        )
+                                        Text(
+                                            text = voice.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.muted
+                                        )
+                                    }
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    voiceMenuExpanded = false
+                                    onVoiceSelected(voice)
+                                }
+                            )
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = { onPreviewVoice(settings.voice) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isPreviewingVoice) palette.accent else palette.card2)
+                        .border(1.dp, if (isPreviewingVoice) palette.accent else palette.line, RoundedCornerShape(10.dp))
+                        .testTag("preview_voice_button")
+                ) {
+                    Icon(
+                        imageVector = if (isPreviewingVoice) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(
+                            if (isPreviewingVoice) R.string.voice_stop_preview else R.string.voice_preview
+                        ),
+                        tint = if (isPreviewingVoice) palette.accentForeground else palette.foreground,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.voice_picker_helper),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 

@@ -80,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChatMode
 import com.example.connectors.GitHubConnectorRepository
+import com.example.voice.VoiceController
 import com.example.ui.components.ConnectorsDialog
 import com.example.ui.components.ComposerBar
 import com.example.ui.components.DataUrlOrRemoteImage
@@ -432,8 +433,10 @@ fun StudioScreen(
             listening = state.listening,
             confirmClear = state.confirmClear,
             transferNotice = state.transferNotice,
+            isPreviewingVoice = state.speakingId == VoiceController.VOICE_PREVIEW_ID,
             onAiProviderSelected = viewModel::updateAiProvider,
             onVoiceSelected = viewModel::updateVoice,
+            onPreviewVoice = viewModel::previewVoice,
             onSpeakRepliesChanged = viewModel::updateSpeakReplies,
             onOpenConnectors = {
                 settingsOpen = false
@@ -456,6 +459,9 @@ fun StudioScreen(
                 onSignOut()
             },
             onDismiss = {
+                if (state.speakingId == VoiceController.VOICE_PREVIEW_ID) {
+                    viewModel.stopSpeaking()
+                }
                 viewModel.resetConfirmClear()
                 viewModel.clearTransferNotice()
                 settingsOpen = false

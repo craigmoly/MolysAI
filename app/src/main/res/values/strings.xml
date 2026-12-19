@@ -48,6 +48,9 @@
     <string name="chats_stay_on_device">Chats stay on this device.</string>
     <string name="ai_service_description">AI service: Gemini through Firebase AI Logic (protected by App Check). No client API key required.</string>
     <string name="voice_label">Voice</string>
+    <string name="voice_preview">Preview voice</string>
+    <string name="voice_stop_preview">Stop preview</string>
+    <string name="voice_picker_helper">Uses installed device voices with distinct accents, pace, and tone.</string>
     <string name="speak_replies_label">Speak replies</string>
     <string name="chat_backup_title">Chat backup</string>
     <string name="chat_backup_description">Export your chats to a file, or import a backup from another device. Importing adds chats without overwriting the ones already here.</string>

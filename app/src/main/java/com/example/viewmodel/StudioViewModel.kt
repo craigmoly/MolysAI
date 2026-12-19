@@ -554,6 +554,10 @@ class StudioViewModel(
         voiceController.toggleSpeak(messageId, text, uiState.value.settings.voice)
     }
 
+    fun previewVoice(voice: VoiceOption) {
+        voiceController.previewVoice(voice)
+    }
+
     fun stopSpeaking() {
         voiceController.stopSpeaking()
     }

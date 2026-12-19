@@ -14,13 +14,25 @@ enum class ChatMode(val wireName: String, val label: String) {
 }
 
 @Serializable
-enum class VoiceOption(val id: String, val label: String) {
-    EVE("eve", "Eve"),
-    ARA("ara", "Ara"),
-    ATLAS("atlas", "Atlas"),
-    AURORA("aurora", "Aurora"),
-    CELESTE("celeste", "Celeste"),
-    NARRATOR("narrator", "Molly's AI");
+enum class VoiceOption(
+    val id: String,
+    val label: String,
+    val description: String
+) {
+    NARRATOR("narrator", "Molly's AI", "British · Calm narration"),
+    EVE("eve", "Eve", "American · Bright & warm"),
+    ARA("ara", "Ara", "American · Smooth & clear"),
+    ATLAS("atlas", "Atlas", "British · Deep & steady"),
+    AURORA("aurora", "Aurora", "American · Soft & airy"),
+    CELESTE("celeste", "Celeste", "American · Measured & poetic"),
+    OLIVIA("olivia", "Olivia", "Australian · Warm & relaxed"),
+    LIAM("liam", "Liam", "British · Crisp baritone"),
+    AOIFE("aoife", "Aoife", "Irish · Melodic & gentle"),
+    ARJUN("arjun", "Arjun", "Indian · Clear & articulate"),
+    PRIYA("priya", "Priya", "Indian · Smooth & friendly"),
+    MARCUS("marcus", "Marcus", "American · Deep radio tone"),
+    STORYTELLER("storyteller", "Storyteller", "British · Slow & rich"),
+    CRISP("crisp", "Crisp", "American · Fast briefing");
 
     companion object {
         fun fromId(value: String?): VoiceOption =

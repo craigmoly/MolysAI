@@ -8,6 +8,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import com.example.model.VoiceOption
 import java.util.Locale
 import java.util.UUID
@@ -175,6 +176,15 @@ class VoiceController(
         speak(messageId, markdownText, voice)
     }
 
+    fun previewVoice(voice: VoiceOption) {
+        if (activeSpeakingMessageId == VOICE_PREVIEW_ID && pendingVoice == voice) {
+            stopSpeaking()
+            return
+        }
+        val sample = "Hi, I'm ${voice.label}. Ready whenever you are."
+        speak(VOICE_PREVIEW_ID, sample, voice)
+    }
+
     fun speak(messageId: String, markdownText: String, voice: VoiceOption) {
         stopSpeaking()
         val chunks = spokenChunks(markdownText)
@@ -205,42 +215,90 @@ class VoiceController(
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
+    private data class VoiceProfile(
+        val locale: Locale,
+        val speechRate: Float,
+        val pitch: Float,
+        val preferMale: Boolean,
+        val variantSlot: Int
+    )
+
+    private fun profileFor(voice: VoiceOption): VoiceProfile = when (voice) {
+        // Calm, measured British narration for Molly's AI.
+        VoiceOption.NARRATOR -> VoiceProfile(Locale.UK, speechRate = 0.88f, pitch = 0.90f, preferMale = false, variantSlot = 0)
+        VoiceOption.ATLAS -> VoiceProfile(Locale.UK, speechRate = 0.96f, pitch = 0.86f, preferMale = true, variantSlot = 0)
+        VoiceOption.LIAM -> VoiceProfile(Locale.UK, speechRate = 1.02f, pitch = 0.82f, preferMale = true, variantSlot = 1)
+        VoiceOption.STORYTELLER -> VoiceProfile(Locale.UK, speechRate = 0.80f, pitch = 0.88f, preferMale = true, variantSlot = 2)
+        VoiceOption.EVE -> VoiceProfile(Locale.US, speechRate = 1.04f, pitch = 1.09f, preferMale = false, variantSlot = 0)
+        VoiceOption.ARA -> VoiceProfile(Locale.US, speechRate = 0.98f, pitch = 1.00f, preferMale = false, variantSlot = 1)
+        VoiceOption.AURORA -> VoiceProfile(Locale.US, speechRate = 0.94f, pitch = 1.15f, preferMale = false, variantSlot = 2)
+        VoiceOption.CELESTE -> VoiceProfile(Locale.US, speechRate = 0.90f, pitch = 1.02f, preferMale = false, variantSlot = 3)
+        VoiceOption.MARCUS -> VoiceProfile(Locale.US, speechRate = 0.92f, pitch = 0.78f, preferMale = true, variantSlot = 0)
+        VoiceOption.CRISP -> VoiceProfile(Locale.US, speechRate = 1.18f, pitch = 1.03f, preferMale = true, variantSlot = 1)
+        VoiceOption.OLIVIA -> VoiceProfile(LOCALE_AU, speechRate = 0.98f, pitch = 1.03f, preferMale = false, variantSlot = 0)
+        VoiceOption.AOIFE -> VoiceProfile(LOCALE_IE, speechRate = 0.95f, pitch = 1.05f, preferMale = false, variantSlot = 0)
+        VoiceOption.ARJUN -> VoiceProfile(LOCALE_IN, speechRate = 0.98f, pitch = 0.88f, preferMale = true, variantSlot = 0)
+        VoiceOption.PRIYA -> VoiceProfile(LOCALE_IN, speechRate = 0.99f, pitch = 1.04f, preferMale = false, variantSlot = 0)
+    }
+
     private fun configureTtsVoice(engine: TextToSpeech, voice: VoiceOption) {
-        val wantsUk = voice == VoiceOption.NARRATOR || voice == VoiceOption.ATLAS
-        val ukStatus = if (wantsUk) engine.isLanguageAvailable(Locale.UK) else TextToSpeech.LANG_NOT_SUPPORTED
-        val locale = if (wantsUk && ukStatus >= TextToSpeech.LANG_AVAILABLE) {
-            Locale.UK
+        val profile = profileFor(voice)
+        val matchedVoice = pickBestVoice(engine, profile)
+        if (matchedVoice != null) {
+            runCatching { engine.voice = matchedVoice }
         } else {
-            Locale.getDefault()
+            val langStatus = engine.isLanguageAvailable(profile.locale)
+            val fallbackLocale = when {
+                langStatus >= TextToSpeech.LANG_AVAILABLE -> profile.locale
+                engine.isLanguageAvailable(Locale.US) >= TextToSpeech.LANG_AVAILABLE -> Locale.US
+                else -> Locale.getDefault()
+            }
+            engine.language = fallbackLocale
         }
-        engine.language = locale
-        when (voice) {
-            VoiceOption.NARRATOR -> {
-                // Calm, measured British narration for Molly's AI.
-                engine.setSpeechRate(0.88f)
-                engine.setPitch(0.90f)
-            }
-            VoiceOption.ATLAS -> {
-                engine.setSpeechRate(0.98f)
-                engine.setPitch(0.90f)
-            }
-            VoiceOption.EVE -> {
-                engine.setSpeechRate(1.02f)
-                engine.setPitch(1.06f)
-            }
-            VoiceOption.ARA -> {
-                engine.setSpeechRate(1.0f)
-                engine.setPitch(1.02f)
-            }
-            VoiceOption.AURORA -> {
-                engine.setSpeechRate(0.97f)
-                engine.setPitch(1.08f)
-            }
-            VoiceOption.CELESTE -> {
-                engine.setSpeechRate(0.95f)
-                engine.setPitch(1.0f)
+        engine.setSpeechRate(profile.speechRate)
+        engine.setPitch(profile.pitch)
+    }
+
+    /**
+     * Picks a genuinely distinct installed Android TTS Voice matching the requested
+     * region, quality, offline availability, gender heuristic, and variant slot so
+     * different presets map to different real speakers whenever installed.
+     */
+    private fun pickBestVoice(engine: TextToSpeech, profile: VoiceProfile): Voice? {
+        val allVoices = runCatching { engine.voices }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        val targetLang = profile.locale.language
+        val targetCountry = profile.locale.country
+
+        val exactLocale = allVoices.filter {
+            it.locale.language.equals(targetLang, ignoreCase = true) &&
+                it.locale.country.equals(targetCountry, ignoreCase = true)
+        }
+        val pool = when {
+            exactLocale.isNotEmpty() -> exactLocale
+            else -> {
+                val sameLang = allVoices.filter { it.locale.language.equals(targetLang, ignoreCase = true) }
+                if (sameLang.isNotEmpty()) sameLang else return null
             }
         }
+
+        // Prefer local/offline voices first so playback starts reliably without waiting on network
+        val offlinePool = pool.filter { !it.isNetworkConnectionRequired }
+        val usable = (if (offlinePool.isNotEmpty()) offlinePool else pool)
+            .sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name })
+
+        val genderMatched = usable.filter { matchesGenderHint(it.name, profile.preferMale) }
+        val finalCandidates = if (genderMatched.isNotEmpty()) genderMatched else usable
+        return finalCandidates[profile.variantSlot % finalCandidates.size]
+    }
+
+    private fun matchesGenderHint(voiceName: String, preferMale: Boolean): Boolean {
+        val n = voiceName.lowercase(Locale.ROOT)
+        // Common Google TTS & Android voice naming conventions across en-GB / en-US / en-AU / en-IN / en-IE
+        val maleTokens = listOf("male", "-iom", "-iob", "-gbb", "-gbd", "-tpd", "-tpc", "-tpe", "-aub", "-aud", "-inb", "-ind", "#male", "_m")
+        val femaleTokens = listOf("female", "-iol", "-iog", "-gba", "-gbc", "-sfg", "-tpf", "-tpa", "-aua", "-auc", "-ina", "-inc", "#female", "_f")
+        val looksMale = maleTokens.any { n.contains(it) } && !n.contains("female")
+        val looksFemale = femaleTokens.any { n.contains(it) }
+        return if (preferMale) looksMale else looksFemale
     }
 
     fun stopSpeaking() {
@@ -260,6 +318,12 @@ class VoiceController(
     }
 
     companion object {
+        const val VOICE_PREVIEW_ID = "__voice_preview__"
+
+        private val LOCALE_AU = Locale.Builder().setLanguage("en").setRegion("AU").build()
+        private val LOCALE_IE = Locale.Builder().setLanguage("en").setRegion("IE").build()
+        private val LOCALE_IN = Locale.Builder().setLanguage("en").setRegion("IN").build()
+
         fun spokenText(text: String): String {
             return text
                 .replace(Regex("```[\\s\\S]*?```"), " ")

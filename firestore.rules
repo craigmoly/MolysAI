@@ -33,7 +33,11 @@ service cloud.firestore {
              (!('email' in data) || (data.email is string && data.email.size() <= 320)) &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2048)) &&
              data.voice is string &&
-             data.voice in ['narrator', 'eve', 'ara', 'atlas', 'aurora', 'celeste'] &&
+             data.voice in [
+               'narrator', 'eve', 'ara', 'atlas', 'aurora', 'celeste',
+               'olivia', 'liam', 'aoife', 'arjun', 'priya', 'marcus',
+               'storyteller', 'crisp'
+             ] &&
              data.speakReplies is bool &&
              (!('activeThreadId' in data) || (isValidId(data.activeThreadId)));
     }
