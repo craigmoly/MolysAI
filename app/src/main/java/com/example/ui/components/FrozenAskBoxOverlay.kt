@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,87 +16,61 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.LocalMolysPalette
 import kotlinx.coroutines.delay
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
-private data class FrostFlake(
+private data class FrostDust(
     val xFrac: Float,
     val yOffset: Float,
     val speed: Float,
     val radiusDp: Float,
-    val swayAmpDp: Float,
-    val swayFreq: Float,
+    val driftAmpDp: Float,
+    val phase: Float,
     val alpha: Float
 )
 
-private data class IceSparkle(
-    val xFrac: Float,
-    val yDp: Float,
-    val radiusDp: Float,
-    val phase: Float,
-    val fromBottom: Boolean = false
-)
-
-private data class IcicleSpec(
-    val xFrac: Float,
-    val halfWidthDp: Float,
-    val lengthDp: Float
-)
-
-private data class CachedIcicle(
-    val body: Path,
-    val highlight: Path
-)
-
-private data class FrostBranch(
+private data class IceCrack(
     val start: Offset,
     val end: Offset,
     val alpha: Float,
     val strokePx: Float
 )
 
-private val IceWhite = Color(0xFFF4FBFF)
-private val IceGlacier = Color(0xFFC8ECFF)
-private val IceSky = Color(0xFF7DD3FC)
-private val IceDeep = Color(0xFF38BDF8)
-private val IceShadow = Color(0xFF0C2A3B)
+private val IceBaseDeep = Color(0xFF0A1D29)
+private val IceBaseMid = Color(0xFF163547)
+private val IceBaseGlow = Color(0xFF2B5B73)
+private val FrostRim = Color(0xFFD8F0FA)
+private val FrostBloom = Color(0xFFA7D8EC)
+private val FrostEdgeLine = Color(0xFFBBE3F3)
+private val IceCrackWhite = Color(0xFFEAF7FC)
 
 /**
- * Full-box frozen frost overlay for the ask box:
- * - Snow-capped curved top edge with soft underside shadow
- * - Delicate translucent icicles hanging along the top rim
- * - Branching crystalline frost ferns in all four corners
- * - Rotating icy-white/glacier/mint border shimmer with subtle outer glow
- * - Gentle drifting snow and twinkling ice sparkles floating over the box
+ * Full-box overhead frozen glass pond overlay covering the entire ask box:
+ * - Dark navy-teal translucent pond surface with cloudy frosted perimeter blooms
+ * - Crisp fractured ice cracks radiating from the corners
+ * - Looping overhead ice-skating and ice-fishing scenes with long soft shadows
+ * - Fine drifting snow dust and subtle cool glacier border sheen
  *
- * Pure draw-phase overlay: never intercepts taps, focus, or text selection.
+ * Pure draw-phase overlay: zero touch interception, crisp text contrast.
  */
 @Composable
 fun FrozenAskBoxOverlay(
     active: Boolean,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 20.dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val palette = LocalMolysPalette.current
     val timeState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(active) {
         // Yield briefly so the initial window surface frame commits promptly on cold start.
         delay(120L)
         var lastNanos = 0L
-        val speedScale = if (active) 1.5f else 1.0f
+        val speedScale = if (active) 1.35f else 1.0f
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
@@ -109,300 +82,218 @@ fun FrozenAskBoxOverlay(
         }
     }
 
-    val flakes = remember {
-        List(20) { i ->
-            val seed = (i * 67 + 19) % 100
-            FrostFlake(
-                xFrac = ((i * 41 + 7) % 100) / 100f,
-                yOffset = ((i * 59 + 13) % 100) / 100f,
-                speed = 0.09f + (seed % 5) * 0.025f,
-                radiusDp = 0.85f + (i % 3) * 0.45f,
-                swayAmpDp = 3f + (i % 4) * 1.8f,
-                swayFreq = 1.2f + (i % 4) * 0.42f,
-                alpha = 0.22f + (i % 4) * 0.09f
+    val dust = remember {
+        List(18) { i ->
+            val seed = (i * 59 + 23) % 100
+            FrostDust(
+                xFrac = ((i * 43 + 11) % 100) / 100f,
+                yOffset = ((i * 61 + 17) % 100) / 100f,
+                speed = 0.035f + (seed % 5) * 0.012f,
+                radiusDp = 0.7f + (i % 3) * 0.45f,
+                driftAmpDp = 2.5f + (i % 4) * 1.4f,
+                phase = i * 1.1f,
+                alpha = 0.16f + (i % 4) * 0.07f
             )
         }
     }
 
-    val sparkles = remember {
-        listOf(
-            IceSparkle(0.05f, 5f, 4.2f, 0.2f),
-            IceSparkle(0.14f, 4f, 3.1f, 1.5f),
-            IceSparkle(0.28f, 3f, 2.8f, 2.7f),
-            IceSparkle(0.51f, 3.5f, 3.0f, 0.9f),
-            IceSparkle(0.73f, 3f, 2.9f, 3.8f),
-            IceSparkle(0.86f, 4.5f, 3.3f, 2.1f),
-            IceSparkle(0.95f, 6f, 4.5f, 4.6f),
-            IceSparkle(0.04f, 10f, 3.5f, 5.2f, fromBottom = true),
-            IceSparkle(0.96f, 11f, 3.6f, 1.1f, fromBottom = true)
-        )
-    }
-
-    val icicleSpecs = remember {
-        listOf(
-            IcicleSpec(0.05f, 3.4f, 11.5f),
-            IcicleSpec(0.09f, 2.3f, 7.5f),
-            IcicleSpec(0.14f, 2.8f, 9.2f),
-            IcicleSpec(0.22f, 2.1f, 6.2f),
-            IcicleSpec(0.37f, 1.9f, 5.0f),
-            IcicleSpec(0.52f, 2.2f, 5.8f),
-            IcicleSpec(0.67f, 1.9f, 4.8f),
-            IcicleSpec(0.80f, 2.3f, 6.6f),
-            IcicleSpec(0.86f, 2.9f, 9.8f),
-            IcicleSpec(0.91f, 2.2f, 7.2f),
-            IcicleSpec(0.95f, 3.6f, 12.2f)
-        )
-    }
-
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val sparklePath = remember { Path() }
-    val activeAccent = if (active) palette.limeGlow else palette.accent
+    val sceneScratch = remember { FrozenSceneScratch() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(palette.composerSurface)
             .drawWithCache {
                 val w = size.width
                 val h = size.height
                 val cornerPx = cornerRadius.toPx()
-                val strokePx = 1.3.dp.toPx()
+                val cornerRadiusObj = CornerRadius(cornerPx, cornerPx)
+                val strokePx = 1.1.dp.toPx()
                 val halfStroke = strokePx * 0.5f
 
-                // Soft snow cap resting along the top rim
-                val snowCapPath = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(w, 0f)
-                    lineTo(w, 12.dp.toPx())
-                    cubicTo(
-                        w * 0.94f, 7.5.dp.toPx(),
-                        w * 0.86f, 9.2.dp.toPx(),
-                        w * 0.78f, 5.6.dp.toPx()
-                    )
-                    cubicTo(
-                        w * 0.69f, 2.4.dp.toPx(),
-                        w * 0.61f, 5.2.dp.toPx(),
-                        w * 0.52f, 4.2.dp.toPx()
-                    )
-                    cubicTo(
-                        w * 0.42f, 3.0.dp.toPx(),
-                        w * 0.34f, 5.8.dp.toPx(),
-                        w * 0.24f, 4.8.dp.toPx()
-                    )
-                    cubicTo(
-                        w * 0.14f, 3.8.dp.toPx(),
-                        w * 0.08f, 9.0.dp.toPx(),
-                        0f, 12.5.dp.toPx()
-                    )
-                    close()
-                }
-                val snowBrush = Brush.verticalGradient(
+                // Overhead frozen pond gradient (deep navy-teal center, slightly lighter misty edges)
+                val pondBgBrush = Brush.radialGradient(
                     colors = listOf(
-                        IceWhite.copy(alpha = 0.88f),
-                        IceGlacier.copy(alpha = 0.58f),
-                        IceSky.copy(alpha = 0.14f)
+                        IceBaseMid.copy(alpha = 0.94f),
+                        IceBaseDeep.copy(alpha = 0.96f),
+                        Color(0xFF07151F).copy(alpha = 0.98f)
                     ),
-                    startY = 0f,
-                    endY = 13.dp.toPx()
-                )
-                val snowShadowBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        IceShadow.copy(alpha = 0.30f),
-                        Color.Transparent
-                    ),
-                    startY = 2.dp.toPx(),
-                    endY = 18.dp.toPx()
+                    center = Offset(w * 0.48f, h * 0.55f),
+                    radius = maxOf(w, h) * 0.72f
                 )
 
-                // Subtle frost mist lining the bottom edge
-                val bottomMistBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        IceSky.copy(alpha = 0.08f),
-                        IceGlacier.copy(alpha = 0.18f)
-                    ),
-                    startY = (h - 22.dp.toPx()).coerceAtLeast(0f),
+                // Soft cloudy frosted rim & bokeh blooms along edges (like frosted glass)
+                val topLeftFrost = Brush.radialGradient(
+                    colors = listOf(FrostRim.copy(alpha = 0.28f), FrostBloom.copy(alpha = 0.08f), Color.Transparent),
+                    center = Offset(w * 0.08f, h * 0.10f),
+                    radius = maxOf(w, h) * 0.34f
+                )
+                val rightFrost = Brush.radialGradient(
+                    colors = listOf(FrostRim.copy(alpha = 0.34f), IceBaseGlow.copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(w * 0.94f, h * 0.58f),
+                    radius = minOf(w, h) * 0.72f
+                )
+                val bottomMist = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, FrostBloom.copy(alpha = 0.12f), FrostRim.copy(alpha = 0.20f)),
+                    startY = h * 0.68f,
                     endY = h
                 )
+                val topMist = Brush.verticalGradient(
+                    colors = listOf(FrostRim.copy(alpha = 0.22f), FrostBloom.copy(alpha = 0.08f), Color.Transparent),
+                    startY = 0f,
+                    endY = h * 0.28f
+                )
 
-                // Prebuilt translucent icicles along the upper edge
-                val icicleStartY = 3.2.dp.toPx()
-                val cachedIcicles = icicleSpecs.map { spec ->
-                    val cx = w * spec.xFrac
-                    val hw = spec.halfWidthDp.dp.toPx()
-                    val len = spec.lengthDp.dp.toPx()
-                    val tipY = icicleStartY + len
-                    val body = Path().apply {
-                        moveTo(cx - hw, icicleStartY)
-                        quadraticTo(cx - hw * 0.35f, icicleStartY + len * 0.55f, cx, tipY)
-                        quadraticTo(cx + hw * 0.35f, icicleStartY + len * 0.55f, cx + hw, icicleStartY)
-                        close()
-                    }
-                    val highlight = Path().apply {
-                        moveTo(cx - hw * 0.35f, icicleStartY + 1.dp.toPx())
-                        lineTo(cx - hw * 0.08f, tipY - len * 0.24f)
-                    }
-                    CachedIcicle(body = body, highlight = highlight)
-                }
-                val icicleBrush = Brush.verticalGradient(
+                // Subtle cool frosted corner bokeh circles
+                val bokeh1 = Offset(w * 0.87f, h * 0.24f)
+                val bokeh2 = Offset(w * 0.91f, h * 0.68f)
+                val bokeh3 = Offset(w * 0.12f, h * 0.18f)
+
+                // Prebuilt crisp radiating ice fractures in the upper-right and lower-left corners
+                val cracks = buildIceCracks(w, h, density)
+
+                // Subtle center scrim so typed prompt text & controls stay razor-sharp
+                val readabilityScrim = Brush.radialGradient(
                     colors = listOf(
-                        IceWhite.copy(alpha = 0.72f),
-                        IceGlacier.copy(alpha = 0.42f),
-                        IceSky.copy(alpha = 0.12f)
+                        Color(0xFF06131C).copy(alpha = 0.26f),
+                        Color.Transparent
                     ),
-                    startY = icicleStartY,
-                    endY = icicleStartY + 13.dp.toPx()
-                )
-                val icicleHighlightStroke = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round)
-
-                // Delicate crystalline frost ferns in all four corners
-                val frostBranches = buildCornerFrost(
-                    width = w,
-                    height = h,
-                    density = density
+                    center = Offset(w * 0.42f, h * 0.48f),
+                    radius = w * 0.45f
                 )
 
-                val baseBorderStroke = Stroke(width = strokePx)
-                val haloStroke = Stroke(width = 5.dp.toPx(), join = StrokeJoin.Round)
-                val cornerRadiusObj = CornerRadius(cornerPx, cornerPx)
+                val borderStroke = Stroke(width = strokePx)
 
                 onDrawWithContent {
-                    // Draw normal interactive ask box content first
-                    drawContent()
-
                     val t = timeState.floatValue
-                    val angle = (t * 42f) % 360f
-                    val sheenFrac = ((t * 0.24f) % 1.8f) - 0.4f
 
-                    // Subtle diagonal ice sheen sweeping across the box
-                    val sheenX = sheenFrac * w
-                    val sheenSpread = (w * 0.36f).coerceAtLeast(120f)
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                IceSky.copy(alpha = if (active) 0.08f else 0.045f),
-                                IceWhite.copy(alpha = if (active) 0.07f else 0.04f),
-                                Color.Transparent
-                            ),
-                            start = Offset(sheenX - sheenSpread, 0f),
-                            end = Offset(sheenX + sheenSpread, h)
-                        )
+                    // 1. Dark navy-teal frozen pond background
+                    drawRect(brush = pondBgBrush)
+
+                    // 2. Soft cloudy frost blooms around perimeter
+                    drawRect(brush = topMist)
+                    drawRect(brush = bottomMist)
+                    drawRect(brush = topLeftFrost)
+                    drawRect(brush = rightFrost)
+
+                    // Soft circular glass bokeh glints near corners
+                    val bokehPulse = 0.85f + 0.15f * sin(t * 1.1f)
+                    drawCircle(
+                        color = FrostRim.copy(alpha = 0.11f * bokehPulse),
+                        radius = 12.dp.toPx(),
+                        center = bokeh1
+                    )
+                    drawCircle(
+                        color = FrostRim.copy(alpha = 0.18f * bokehPulse),
+                        radius = 18.dp.toPx(),
+                        center = bokeh2
+                    )
+                    drawCircle(
+                        color = FrostBloom.copy(alpha = 0.12f * bokehPulse),
+                        radius = 10.dp.toPx(),
+                        center = bokeh3
                     )
 
-                    // Faint bottom frost mist
-                    drawRect(brush = bottomMistBrush)
+                    // 3. Looping overhead transition: Skating (0..9s) <-> Fishing (9..18s)
+                    val cycle = t % 18f
+                    val fade = 1.6f
+                    val skatingAlpha = when {
+                        cycle < 9f - fade -> 1f
+                        cycle < 9f -> 1f - (cycle - (9f - fade)) / fade
+                        cycle > 18f - fade -> (cycle - (18f - fade)) / fade
+                        else -> 0f
+                    }
+                    val fishingAlpha = when {
+                        cycle in (9f - fade)..9f -> (cycle - (9f - fade)) / fade
+                        cycle in 9f..(18f - fade) -> 1f
+                        cycle > 18f - fade -> 1f - (cycle - (18f - fade)) / fade
+                        else -> 0f
+                    }
+                    val fishingProgress = if (cycle >= 9f - fade) {
+                        ((cycle - (9f - fade)) / (9f + fade)).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
 
-                    // Soft shadow right under the snow edge
-                    drawPath(path = snowCapPath, brush = snowShadowBrush)
+                    drawOverheadSkatingScene(
+                        width = w,
+                        height = h,
+                        density = density,
+                        cycle = cycle,
+                        t = t,
+                        alpha = skatingAlpha,
+                        scratch = sceneScratch
+                    )
+                    drawOverheadFishingScene(
+                        width = w,
+                        height = h,
+                        density = density,
+                        sceneProgress = fishingProgress,
+                        t = t,
+                        alpha = fishingAlpha,
+                        scratch = sceneScratch
+                    )
 
-                    // Branching frost crystals in corners
-                    val frostPulse = 0.82f + 0.18f * sin(t * 1.4f)
-                    for (branch in frostBranches) {
+                    // 4. Subtle readability scrim directly under text input region
+                    drawRect(brush = readabilityScrim)
+
+                    // 5. Render interactive ask box controls & text razor-sharp on top
+                    drawContent()
+
+                    // 6. Crisp translucent ice cracks around outer corners (non-blocking)
+                    for (crack in cracks) {
                         drawLine(
-                            color = IceGlacier.copy(alpha = branch.alpha * frostPulse),
-                            start = branch.start,
-                            end = branch.end,
-                            strokeWidth = branch.strokePx,
+                            color = IceCrackWhite.copy(alpha = crack.alpha),
+                            start = crack.start,
+                            end = crack.end,
+                            strokeWidth = crack.strokePx,
                             cap = StrokeCap.Round
                         )
                     }
 
-                    // Translucent icicles hanging from the upper edge
-                    for (icicle in cachedIcicles) {
-                        drawPath(path = icicle.body, brush = icicleBrush)
-                        drawPath(
-                            path = icicle.highlight,
-                            color = IceWhite.copy(alpha = 0.65f),
-                            style = icicleHighlightStroke
-                        )
-                    }
-
-                    // Snow cap along the top rim
-                    drawPath(path = snowCapPath, brush = snowBrush)
-
-                    // Gentle drifting snowflakes over the ask box
-                    val padX = 6.dp.toPx()
-                    val usableW = (w - padX * 2f).coerceAtLeast(1f)
-                    for (flake in flakes) {
-                        val yFrac = (flake.yOffset + t * flake.speed) % 1.0f
-                        val sway = sin(t * flake.swayFreq + flake.yOffset * 12f) * flake.swayAmpDp.dp.toPx()
-                        val fx = (padX + flake.xFrac * usableW + sway).coerceIn(2f, w - 2f)
-                        val fy = yFrac * h
-                        val fade = when {
-                            yFrac < 0.08f -> yFrac / 0.08f
-                            yFrac > 0.88f -> (1f - yFrac) / 0.12f
+                    // 7. Gentle fine snow dust floating over the glass
+                    for (d in dust) {
+                        val yFrac = (d.yOffset + t * d.speed) % 1f
+                        val x = ((d.xFrac * w) + sin(t * 0.9f + d.phase) * d.driftAmpDp.dp.toPx()).coerceIn(2f, w - 2f)
+                        val y = yFrac * h
+                        val edgeFade = when {
+                            yFrac < 0.1f -> yFrac / 0.1f
+                            yFrac > 0.9f -> (1f - yFrac) / 0.1f
                             else -> 1f
                         }
                         drawCircle(
-                            color = IceWhite.copy(alpha = flake.alpha * fade * (if (active) 1.25f else 1f)),
-                            radius = flake.radiusDp.dp.toPx(),
-                            center = Offset(fx, fy)
+                            color = IceCrackWhite.copy(alpha = d.alpha * edgeFade),
+                            radius = d.radiusDp.dp.toPx(),
+                            center = Offset(x, y)
                         )
                     }
 
-                    // Twinkling crystalline glints along snow rim & corners
-                    for (sp in sparkles) {
-                        val wave = 0.5f + 0.5f * sin(t * 2.1f + sp.phase)
-                        val alpha = (0.18f + 0.72f * wave * wave).coerceIn(0f, 1f)
-                        val cx = w * sp.xFrac
-                        val cy = if (sp.fromBottom) h - sp.yDp.dp.toPx() else sp.yDp.dp.toPx()
-                        drawIceSparkle(
-                            path = sparklePath,
-                            center = Offset(cx, cy),
-                            radius = sp.radiusDp.dp.toPx() * (0.72f + 0.32f * wave),
-                            color = IceWhite.copy(alpha = alpha)
-                        )
-                    }
-
-                    // Soft inner frosted halo behind the border sweep
-                    rotate(degrees = angle, pivot = center) {
-                        drawRoundRect(
-                            brush = Brush.sweepGradient(
-                                0.00f to Color.Transparent,
-                                0.16f to IceDeep.copy(alpha = 0.14f),
-                                0.32f to IceGlacier.copy(alpha = 0.24f),
-                                0.44f to activeAccent.copy(alpha = if (active) 0.26f else 0.14f),
-                                0.58f to Color.Transparent,
-                                1.00f to Color.Transparent,
-                                center = center
-                            ),
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = cornerRadiusObj,
-                            style = haloStroke
-                        )
-                    }
-
-                    // Quiet frosted base hairline border
+                    // 8. Delicate sweeping icy border hairline (no heavy white blob)
                     drawRoundRect(
-                        color = IceGlacier.copy(alpha = 0.40f),
+                        color = FrostEdgeLine.copy(alpha = 0.34f),
                         topLeft = Offset(halfStroke, halfStroke),
                         size = Size(w - strokePx, h - strokePx),
                         cornerRadius = cornerRadiusObj,
-                        style = baseBorderStroke
+                        style = borderStroke
                     )
-
-                    // Bright icy comet border sweeping around the ask box
-                    rotate(degrees = angle, pivot = center) {
-                        drawRoundRect(
-                            brush = Brush.sweepGradient(
-                                0.00f to Color.Transparent,
-                                0.10f to IceSky.copy(alpha = 0.48f),
-                                0.26f to IceWhite.copy(alpha = 0.92f),
-                                0.38f to IceGlacier.copy(alpha = 0.85f),
-                                0.48f to activeAccent.copy(alpha = if (active) 0.78f else 0.42f),
-                                0.62f to Color.Transparent,
-                                1.00f to Color.Transparent,
-                                center = center
+                    val sheenX = ((t * 0.22f) % 1.6f - 0.3f) * w
+                    val spread = (w * 0.26f).coerceAtLeast(100f)
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                FrostRim.copy(alpha = if (active) 0.92f else 0.72f),
+                                Color.Transparent
                             ),
-                            topLeft = Offset(halfStroke, halfStroke),
-                            size = Size(w - strokePx, h - strokePx),
-                            cornerRadius = cornerRadiusObj,
-                            style = baseBorderStroke
-                        )
-                    }
+                            start = Offset(sheenX - spread, 0f),
+                            end = Offset(sheenX + spread, h)
+                        ),
+                        topLeft = Offset(halfStroke, halfStroke),
+                        size = Size(w - strokePx, h - strokePx),
+                        cornerRadius = cornerRadiusObj,
+                        style = borderStroke
+                    )
                 }
             }
     ) {
@@ -410,72 +301,34 @@ fun FrozenAskBoxOverlay(
     }
 }
 
-private fun buildCornerFrost(
-    width: Float,
-    height: Float,
-    density: Float
-): List<FrostBranch> {
-    val branches = mutableListOf<FrostBranch>()
+private fun buildIceCracks(w: Float, h: Float, density: Float): List<IceCrack> {
     fun dp(v: Float): Float = v * density
+    val list = mutableListOf<IceCrack>()
 
-    fun addFern(origin: Offset, dirX: Float, dirY: Float, lengthPx: Float, baseAlpha: Float) {
-        val baseAngle = kotlin.math.atan2(dirY, dirX)
-        val mainEnd = Offset(
-            origin.x + cos(baseAngle) * lengthPx,
-            origin.y + sin(baseAngle) * lengthPx
-        )
-        branches.add(FrostBranch(origin, mainEnd, baseAlpha, dp(1.0f)))
-
-        val spurSpecs = listOf(0.30f to 0.40f, 0.56f to 0.34f, 0.80f to 0.22f)
-        for ((t, lenRatio) in spurSpecs) {
-            val p = Offset(
-                origin.x + (mainEnd.x - origin.x) * t,
-                origin.y + (mainEnd.y - origin.y) * t
-            )
-            val spurLen = lengthPx * lenRatio
-            for (side in listOf(-1f, 1f)) {
-                val a = baseAngle + side * (PI.toFloat() * 0.29f)
-                val end = Offset(p.x + cos(a) * spurLen, p.y + sin(a) * spurLen)
-                branches.add(FrostBranch(p, end, baseAlpha * 0.82f, dp(0.75f)))
-            }
-        }
+    fun seg(x1: Float, y1: Float, x2: Float, y2: Float, alpha: Float, strokeDp: Float = 0.85f) {
+        list.add(IceCrack(Offset(x1, y1), Offset(x2, y2), alpha, dp(strokeDp)))
     }
 
-    val topLen = minOf(width * 0.14f, dp(38f))
-    val bottomLen = minOf(width * 0.11f, dp(28f))
+    // Upper-right spiderweb fracture (matching the crisp fractured glass corner)
+    val rx = w * 0.89f
+    val ry = h * 0.16f
+    seg(rx, ry, w * 0.96f, h * 0.04f, 0.56f, 0.95f)
+    seg(rx, ry, w * 0.78f, h * 0.03f, 0.44f, 0.8f)
+    seg(rx, ry, w * 0.97f, h * 0.34f, 0.48f, 0.8f)
+    seg(rx, ry, w * 0.80f, h * 0.38f, 0.34f, 0.7f)
+    seg(w * 0.84f, h * 0.09f, w * 0.76f, h * 0.16f, 0.32f, 0.65f)
+    seg(w * 0.93f, h * 0.25f, w * 0.89f, h * 0.36f, 0.28f, 0.6f)
 
-    // Top-left corner frost
-    addFern(Offset(dp(3f), dp(4f)), 1f, 0.72f, topLen, 0.48f)
-    addFern(Offset(dp(10f), dp(2f)), 1f, 0.25f, topLen * 0.72f, 0.34f)
-    addFern(Offset(dp(2f), dp(14f)), 0.32f, 1f, topLen * 0.65f, 0.30f)
+    // Delicate top-left hairline crack
+    val lx = w * 0.08f
+    val ly = h * 0.14f
+    seg(lx, ly, w * 0.02f, h * 0.02f, 0.42f, 0.8f)
+    seg(lx, ly, w * 0.18f, h * 0.04f, 0.28f, 0.65f)
+    seg(lx, ly, w * 0.04f, h * 0.34f, 0.30f, 0.65f)
 
-    // Top-right corner frost
-    addFern(Offset(width - dp(3f), dp(4f)), -1f, 0.72f, topLen, 0.48f)
-    addFern(Offset(width - dp(10f), dp(2f)), -1f, 0.25f, topLen * 0.72f, 0.34f)
-    addFern(Offset(width - dp(2f), dp(14f)), -0.32f, 1f, topLen * 0.65f, 0.30f)
+    // Subtle lower-left corner hairline
+    seg(w * 0.02f, h * 0.90f, w * 0.10f, h * 0.78f, 0.26f, 0.65f)
+    seg(w * 0.06f, h * 0.84f, w * 0.15f, h * 0.93f, 0.22f, 0.6f)
 
-    // Bottom corners (lighter so footer icons stay super clean)
-    if (height > dp(64f)) {
-        addFern(Offset(dp(3f), height - dp(3f)), 1f, -0.7f, bottomLen, 0.34f)
-        addFern(Offset(width - dp(3f), height - dp(3f)), -1f, -0.7f, bottomLen, 0.34f)
-    }
-
-    return branches
-}
-
-private fun DrawScope.drawIceSparkle(
-    path: Path,
-    center: Offset,
-    radius: Float,
-    color: Color
-) {
-    val inner = radius * 0.22f
-    path.reset()
-    path.moveTo(center.x, center.y - radius)
-    path.quadraticTo(center.x + inner, center.y - inner, center.x + radius, center.y)
-    path.quadraticTo(center.x + inner, center.y + inner, center.x, center.y + radius)
-    path.quadraticTo(center.x - inner, center.y + inner, center.x - radius, center.y)
-    path.quadraticTo(center.x - inner, center.y - inner, center.x, center.y - radius)
-    path.close()
-    drawPath(path = path, color = color)
+    return list
 }

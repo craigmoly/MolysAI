@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -167,13 +168,13 @@ fun ComposerBar(
 
         FrozenAskBoxOverlay(
             active = busy || listening,
-            cornerRadius = 18.dp,
+            cornerRadius = 20.dp,
             modifier = Modifier.testTag("composer_frozen_overlay")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
+                    .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -185,8 +186,8 @@ fun ComposerBar(
                     ChatMode.entries.forEach { item ->
                         val selected = mode == item
                         Surface(
-                            color = if (selected) palette.accent else palette.composerSurface,
-                            contentColor = if (selected) palette.accentForeground else palette.muted,
+                            color = if (selected) palette.accent else Color.Transparent,
+                            contentColor = if (selected) palette.accentForeground else palette.foreground.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .height(48.dp)
@@ -376,7 +377,7 @@ fun ComposerBar(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (listening) palette.accent else palette.composerSurface)
+                        .background(if (listening) palette.accent else Color.Transparent)
                         .testTag("voice_mic_button")
                 ) {
                     Icon(
