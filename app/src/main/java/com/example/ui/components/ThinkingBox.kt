@@ -62,24 +62,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.ThinkingBarBase
-import com.example.ui.theme.ThinkingBlue
 import com.example.ui.theme.ThinkingBorderBase
-import com.example.ui.theme.ThinkingCyan
-import com.example.ui.theme.ThinkingIndigo
+import com.example.ui.theme.ThinkingGreenAccent
+import com.example.ui.theme.ThinkingGreenDeep
+import com.example.ui.theme.ThinkingLimeGlow
+import com.example.ui.theme.ThinkingMint
 import com.example.ui.theme.ThinkingSurface
 import com.example.ui.theme.ThinkingTextBright
 import com.example.ui.theme.ThinkingTextMuted
-import com.example.ui.theme.ThinkingViolet
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Animated thinking card matching Google AI Studio's thinking box:
- * - Rotating blue/indigo/violet/cyan conic-gradient border comet with soft dual-layer glow
- * - Orbital spinning gradient arc surrounding a breathing 4-point Gemini sparkle
+ * Animated thinking card with a Google AI Studio-style layout in MolysAI's green ask-box palette:
+ * - Rotating emerald/lime/mint conic-gradient border comet with soft dual-layer glow
+ * - Orbital spinning gradient arc surrounding a breathing 4-point sparkle
  * - Specular left-to-right shimmering header label with wave-pulsing dots and live elapsed timer
- * - Collapsible body with pulsing vertical aurora rail and staggered shimmering thought bars
+ * - Collapsible body with pulsing vertical green rail and staggered shimmering thought bars
  */
 @Composable
 fun ThinkingBox(
@@ -184,10 +184,10 @@ fun ThinkingBox(
                 rotate(degrees = angle, pivot = center) {
                     val outerHalo = Brush.sweepGradient(
                         0.00f to Color.Transparent,
-                        0.12f to ThinkingBlue.copy(alpha = 0.08f),
-                        0.26f to ThinkingIndigo.copy(alpha = 0.14f),
-                        0.34f to ThinkingViolet.copy(alpha = 0.18f),
-                        0.42f to ThinkingCyan.copy(alpha = 0.14f),
+                        0.12f to ThinkingGreenDeep.copy(alpha = 0.08f),
+                        0.26f to ThinkingGreenAccent.copy(alpha = 0.16f),
+                        0.34f to ThinkingLimeGlow.copy(alpha = 0.20f),
+                        0.42f to ThinkingMint.copy(alpha = 0.16f),
                         0.56f to Color.Transparent,
                         1.00f to Color.Transparent,
                         center = center
@@ -217,12 +217,12 @@ fun ThinkingBox(
                 rotate(degrees = angle, pivot = center) {
                     val cometBrush = Brush.sweepGradient(
                         0.00f to Color.Transparent,
-                        0.12f to ThinkingBlue.copy(alpha = 0.50f),
-                        0.24f to ThinkingIndigo.copy(alpha = 0.90f),
-                        0.32f to ThinkingViolet,
-                        0.40f to ThinkingCyan,
+                        0.12f to ThinkingGreenDeep.copy(alpha = 0.55f),
+                        0.24f to ThinkingGreenAccent.copy(alpha = 0.92f),
+                        0.32f to ThinkingLimeGlow,
+                        0.40f to ThinkingMint,
                         0.46f to ThinkingTextBright.copy(alpha = 0.92f),
-                        0.56f to ThinkingBlue.copy(alpha = 0.35f),
+                        0.56f to ThinkingGreenAccent.copy(alpha = 0.35f),
                         0.68f to Color.Transparent,
                         1.00f to Color.Transparent,
                         center = center
@@ -246,9 +246,9 @@ fun ThinkingBox(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            ThinkingBlue.copy(alpha = 0.08f),
-                            ThinkingViolet.copy(alpha = 0.07f),
-                            ThinkingCyan.copy(alpha = 0.06f),
+                            ThinkingGreenAccent.copy(alpha = 0.08f),
+                            ThinkingLimeGlow.copy(alpha = 0.07f),
+                            ThinkingMint.copy(alpha = 0.06f),
                             Color.Transparent
                         ),
                         start = Offset(washX - spread, 0f),
@@ -287,8 +287,8 @@ fun ThinkingBox(
                                 colors = listOf(
                                     ThinkingTextMuted,
                                     ThinkingTextBright,
-                                    ThinkingCyan,
-                                    ThinkingViolet,
+                                    ThinkingMint,
+                                    ThinkingLimeGlow,
                                     ThinkingTextBright,
                                     ThinkingTextMuted
                                 ),
@@ -341,9 +341,9 @@ fun ThinkingBox(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        ThinkingCyan,
-                                        ThinkingIndigo,
-                                        ThinkingViolet.copy(alpha = 0.25f)
+                                        ThinkingMint,
+                                        ThinkingGreenAccent,
+                                        ThinkingLimeGlow.copy(alpha = 0.25f)
                                     )
                                 )
                             )
@@ -403,9 +403,9 @@ private fun OrbitalSparkleIndicator(
                     val inset = strokeWidth * 0.5f
                     val arcBrush = Brush.sweepGradient(
                         0.0f to Color.Transparent,
-                        0.28f to ThinkingBlue.copy(alpha = 0.45f),
-                        0.55f to ThinkingViolet,
-                        0.78f to ThinkingCyan,
+                        0.28f to ThinkingGreenDeep.copy(alpha = 0.45f),
+                        0.55f to ThinkingLimeGlow,
+                        0.78f to ThinkingMint,
                         1.0f to Color.Transparent,
                         center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
                     )
@@ -445,7 +445,7 @@ private fun OrbitalSparkleIndicator(
                     starPath.quadraticTo(cx - inner * 0.45f, cy - inner * 0.45f, cx, cy - r)
                     starPath.close()
                     val starBrush = Brush.linearGradient(
-                        colors = listOf(ThinkingCyan, ThinkingIndigo, ThinkingViolet),
+                        colors = listOf(ThinkingMint, ThinkingGreenAccent, ThinkingLimeGlow),
                         start = Offset(0f, 0f),
                         end = Offset(this.size.width, this.size.height)
                     )
@@ -464,7 +464,7 @@ private fun WaveDots(phase: Float) {
             val wave = ((sin(phase - i * 0.9f) + 1f) * 0.5f)
             Text(
                 text = ".",
-                color = ThinkingCyan.copy(alpha = 0.25f + 0.75f * wave),
+                color = ThinkingMint.copy(alpha = 0.25f + 0.75f * wave),
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -494,9 +494,9 @@ private fun ThoughtShimmerBar(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             ThinkingBarBase,
-                            ThinkingBlue.copy(alpha = 0.34f),
-                            ThinkingViolet.copy(alpha = 0.32f),
-                            ThinkingCyan.copy(alpha = 0.34f),
+                            ThinkingGreenAccent.copy(alpha = 0.34f),
+                            ThinkingLimeGlow.copy(alpha = 0.32f),
+                            ThinkingMint.copy(alpha = 0.34f),
                             ThinkingBarBase
                         ),
                         start = Offset(centerX - spread, 0f),
