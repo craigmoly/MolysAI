@@ -85,4 +85,5 @@
     <string name="youtube_cat_news">News</string>
     <string name="youtube_cat_gaming">Gaming</string>
     <string name="youtube_cat_tech">Tech</string>
+    <string name="frozen_overlay_dismiss">Hide frozen animation</string>
 </resources>

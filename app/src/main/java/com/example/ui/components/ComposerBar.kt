@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -48,8 +50,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -93,6 +97,8 @@ fun ComposerBar(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var attachMenuOpen by remember { mutableStateOf(false) }
+    var inputFocused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val dismissKeyboard: () -> Unit = {
         focusManager.clearFocus()
@@ -168,6 +174,7 @@ fun ComposerBar(
 
         FrozenAskBoxOverlay(
             active = busy || listening,
+            pausedForInput = inputFocused || imeVisible,
             cornerRadius = 20.dp,
             modifier = Modifier.testTag("composer_frozen_overlay")
         ) {
@@ -180,7 +187,7 @@ fun ComposerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                        .padding(start = 2.dp, end = 36.dp, top = 2.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ChatMode.entries.forEach { item ->
@@ -310,6 +317,7 @@ fun ComposerBar(
                     cursorBrush = SolidColor(palette.accent),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged { inputFocused = it.isFocused }
                         .testTag("composer_input")
                 )
             }
