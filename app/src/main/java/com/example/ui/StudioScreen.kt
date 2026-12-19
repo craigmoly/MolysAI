@@ -77,6 +77,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChatMode
+import com.example.connectors.GitHubConnectorRepository
+import com.example.ui.components.ConnectorsDialog
 import com.example.ui.components.ComposerBar
 import com.example.ui.components.DataUrlOrRemoteImage
 import com.example.ui.components.MarkdownText
@@ -107,6 +109,26 @@ fun StudioScreen(
     val scope = rememberCoroutineScope()
 
     var settingsOpen by remember { mutableStateOf(false) }
+    var connectorsOpen by remember { mutableStateOf(false) }
+    var githubLogin by remember { mutableStateOf<String?>(null) }
+    var connectorBusy by remember { mutableStateOf(false) }
+    var connectorNotice by remember { mutableStateOf<String?>(null) }
+    val githubRepository = remember { GitHubConnectorRepository() }
+
+    LaunchedEffect(connectorsOpen) {
+        if (connectorsOpen) {
+            connectorBusy = true
+            connectorNotice = null
+            try {
+                val status = githubRepository.status()
+                githubLogin = if (status.connected) status.login ?: "GitHub account" else null
+            } catch (error: Exception) {
+                connectorNotice = error.message ?: "Could not check GitHub connection."
+            } finally {
+                connectorBusy = false
+            }
+        }
+    }
     var copiedMessageId by remember { mutableStateOf<String?>(null) }
     var pendingSaveImageUrl by remember { mutableStateOf<String?>(null) }
     var pendingSaveHtml by remember { mutableStateOf<String?>(null) }
@@ -396,6 +418,10 @@ fun StudioScreen(
             onAiProviderSelected = viewModel::updateAiProvider,
             onVoiceSelected = viewModel::updateVoice,
             onSpeakRepliesChanged = viewModel::updateSpeakReplies,
+            onOpenConnectors = {
+                settingsOpen = false
+                connectorsOpen = true
+            },
             onExportChats = {
                 exportBackupLauncher.launch(viewModel.defaultBackupFilename())
             },
@@ -416,6 +442,47 @@ fun StudioScreen(
                 viewModel.resetConfirmClear()
                 viewModel.clearTransferNotice()
                 settingsOpen = false
+            }
+        )
+    }
+
+    if (connectorsOpen) {
+        ConnectorsDialog(
+            onDismiss = { connectorsOpen = false },
+            githubLogin = githubLogin,
+            busy = connectorBusy,
+            notice = connectorNotice,
+            onGitHubConnect = {
+                scope.launch {
+                    connectorBusy = true
+                    connectorNotice = null
+                    try {
+                        val authorizationUrl = githubRepository.start()
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authorizationUrl))
+                        )
+                        connectorNotice = "Complete GitHub authorization in your browser. Then close and reopen Connectors to refresh the status."
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not start GitHub connection."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
+            onGitHubDisconnect = {
+                scope.launch {
+                    connectorBusy = true
+                    connectorNotice = null
+                    try {
+                        githubRepository.disconnect()
+                        githubLogin = null
+                        connectorNotice = "GitHub disconnected."
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not disconnect GitHub."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
             }
         )
     }
