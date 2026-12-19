@@ -89,4 +89,20 @@
     <string name="youtube_cat_gaming">Gaming</string>
     <string name="youtube_cat_tech">Tech</string>
     <string name="frozen_overlay_dismiss">Hide frozen animation</string>
+    <string name="browser_open">Open web browser</string>
+    <string name="browser_open_external">Open in external browser</string>
+    <string name="browser_search">Search web</string>
+    <string name="browser_search_placeholder">Search the web or enter URL</string>
+    <string name="browser_back">Back</string>
+    <string name="browser_forward">Forward</string>
+    <string name="browser_reload">Reload</string>
+    <string name="browser_home">Home</string>
+    <string name="browser_engine_google">Google</string>
+    <string name="browser_engine_ddg">DuckDuckGo</string>
+    <string name="browser_engine_bing">Bing</string>
+    <string name="browser_shortcut_wikipedia">Wikipedia</string>
+    <string name="browser_shortcut_news">News</string>
+    <string name="browser_shortcut_weather">Weather</string>
+    <string name="browser_shortcut_github">GitHub</string>
+    <string name="browser_shortcut_reddit">Reddit</string>
 </resources>

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.DrawerValue
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -91,6 +93,9 @@ import com.example.ui.components.SandboxWebPreview
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SidebarContent
 import com.example.ui.components.ThinkingBox
+import com.example.ui.components.BROWSER_HOME_URL
+import com.example.ui.components.BrowserDialog
+import com.example.ui.components.LocalOpenBrowser
 import com.example.ui.components.LocalOpenYouTube
 import com.example.ui.components.YOUTUBE_HOME_URL
 import com.example.ui.components.YouTubeDialog
@@ -117,6 +122,7 @@ fun StudioScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     var connectorsOpen by remember { mutableStateOf(false) }
     var youtubeUrl by remember { mutableStateOf<String?>(null) }
+    var browserUrl by remember { mutableStateOf<String?>(null) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
@@ -237,7 +243,10 @@ fun StudioScreen(
                 )
             }
     ) {
-        CompositionLocalProvider(LocalOpenYouTube provides { url -> youtubeUrl = url }) {
+        CompositionLocalProvider(
+            LocalOpenYouTube provides { url -> youtubeUrl = url },
+            LocalOpenBrowser provides { url -> browserUrl = url }
+        ) {
         val isWide = maxWidth >= 840.dp
 
         if (isWide) {
@@ -262,6 +271,7 @@ fun StudioScreen(
                     showMenuButton = false,
                     copiedMessageId = copiedMessageId,
                     onOpenDrawer = {},
+                    onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
@@ -360,6 +370,7 @@ fun StudioScreen(
                     showMenuButton = true,
                     copiedMessageId = copiedMessageId,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
@@ -419,6 +430,13 @@ fun StudioScreen(
         YouTubeDialog(
             initialUrl = targetUrl,
             onDismiss = { youtubeUrl = null }
+        )
+    }
+
+    browserUrl?.let { targetUrl ->
+        BrowserDialog(
+            initialUrl = targetUrl,
+            onDismiss = { browserUrl = null }
         )
     }
 
@@ -597,6 +615,7 @@ private fun StudioMainPane(
     showMenuButton: Boolean,
     copiedMessageId: String?,
     onOpenDrawer: () -> Unit,
+    onOpenBrowser: () -> Unit,
     onOpenYouTube: () -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
@@ -667,10 +686,25 @@ private fun StudioMainPane(
                                 fontFamily = NewsreaderFontFamily,
                                 fontWeight = FontWeight.Medium
                             ),
-                            color = palette.foreground
+                            color = palette.foreground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = onOpenBrowser,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("topbar_browser_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Public,
+                            contentDescription = stringResource(R.string.browser_open),
+                            tint = palette.muted
+                        )
+                    }
                     IconButton(
                         onClick = onOpenYouTube,
                         modifier = Modifier
