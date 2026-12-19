@@ -66,4 +66,10 @@
     <string name="chats_sync_to_account">Chats sync privately to your Google account.</string>
     <string name="cloud_sync_error">Could not load synced chats right now. Pull or retry.</string>
     <string name="ai_engine_label">AI engine</string>
+    <string name="app_check_debug_title">App Check debug token</string>
+    <string name="app_check_debug_description">Debug build only. Copy this device token and add it in Firebase Console → App Check → Manage debug tokens.</string>
+    <string name="app_check_debug_copy">Copy token</string>
+    <string name="app_check_debug_copied">Token copied</string>
+    <string name="app_check_debug_pending">Generating token…</string>
+    <string name="app_check_debug_unavailable">Send one message first to generate a token on this device.</string>
 </resources>
