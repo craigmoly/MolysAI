@@ -263,7 +263,7 @@ class VoiceController(
         fun spokenText(text: String): String {
             return text
                 .replace(Regex("```[\\s\\S]*?```"), " ")
-                .replace(Regex("(?i)\\bMolysAI\\b"), "Molly's AI")
+                .replace(Regex("(?i)\\bMolys(?:['’]s?)?\\s*AI\\b"), "Molly's AI")
                 .replace(Regex("[`*#>_\\[\\]]"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
