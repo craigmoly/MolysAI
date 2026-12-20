@@ -35,10 +35,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +102,8 @@ import com.example.ui.components.BROWSER_HOME_URL
 import com.example.ui.components.BrowserDialog
 import com.example.ui.components.LocalOpenBrowser
 import com.example.ui.components.LocalOpenYouTube
+import com.example.ui.components.TerminalDialog
+import com.example.ui.components.TextEditorDialog
 import com.example.ui.components.YOUTUBE_HOME_URL
 import com.example.ui.components.YouTubeDialog
 import com.example.ui.theme.LocalMolysPalette
@@ -123,6 +130,9 @@ fun StudioScreen(
     var connectorsOpen by remember { mutableStateOf(false) }
     var youtubeUrl by remember { mutableStateOf<String?>(null) }
     var browserUrl by remember { mutableStateOf<String?>(null) }
+    var editorOpen by remember { mutableStateOf(false) }
+    var editorInitialFile by remember { mutableStateOf<String?>(null) }
+    var terminalOpen by remember { mutableStateOf(false) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
@@ -273,6 +283,11 @@ fun StudioScreen(
                     onOpenDrawer = {},
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
+                    onOpenEditor = {
+                        editorInitialFile = null
+                        editorOpen = true
+                    },
+                    onOpenTerminal = { terminalOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
@@ -372,6 +387,11 @@ fun StudioScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
+                    onOpenEditor = {
+                        editorInitialFile = null
+                        editorOpen = true
+                    },
+                    onOpenTerminal = { terminalOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
@@ -437,6 +457,35 @@ fun StudioScreen(
         BrowserDialog(
             initialUrl = targetUrl,
             onDismiss = { browserUrl = null }
+        )
+    }
+
+    if (editorOpen) {
+        TextEditorDialog(
+            initialFilePath = editorInitialFile,
+            onOpenTerminal = {
+                editorOpen = false
+                terminalOpen = true
+            },
+            onDismiss = {
+                editorOpen = false
+                editorInitialFile = null
+            }
+        )
+    }
+
+    if (terminalOpen) {
+        TerminalDialog(
+            onOpenEditor = { path ->
+                terminalOpen = false
+                editorInitialFile = path
+                editorOpen = true
+            },
+            onOpenBrowser = { url ->
+                terminalOpen = false
+                browserUrl = url
+            },
+            onDismiss = { terminalOpen = false }
         )
     }
 
@@ -617,6 +666,8 @@ private fun StudioMainPane(
     onOpenDrawer: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenYouTube: () -> Unit,
+    onOpenEditor: () -> Unit,
+    onOpenTerminal: () -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
     onModeChange: (ChatMode) -> Unit,
@@ -693,29 +744,70 @@ private fun StudioMainPane(
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
-                    IconButton(
-                        onClick = onOpenBrowser,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("topbar_browser_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Public,
-                            contentDescription = stringResource(R.string.browser_open),
-                            tint = palette.muted
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenYouTube,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("topbar_youtube_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SmartDisplay,
-                            contentDescription = stringResource(R.string.youtube_open),
-                            tint = palette.muted
-                        )
+                    var toolsMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = { toolsMenuOpen = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("topbar_tools_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Apps,
+                                contentDescription = stringResource(R.string.tools_menu),
+                                tint = palette.muted
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = toolsMenuOpen,
+                            onDismissRequest = { toolsMenuOpen = false },
+                            modifier = Modifier.background(palette.card2)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tools_browser), color = palette.foreground) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Public, contentDescription = null, tint = palette.muted)
+                                },
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    onOpenBrowser()
+                                },
+                                modifier = Modifier.testTag("tools_browser_item")
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tools_youtube), color = palette.foreground) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.SmartDisplay, contentDescription = null, tint = palette.muted)
+                                },
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    onOpenYouTube()
+                                },
+                                modifier = Modifier.testTag("tools_youtube_item")
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tools_editor), color = palette.foreground) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.EditNote, contentDescription = null, tint = palette.muted)
+                                },
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    onOpenEditor()
+                                },
+                                modifier = Modifier.testTag("tools_editor_item")
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tools_terminal), color = palette.foreground) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Terminal, contentDescription = null, tint = palette.muted)
+                                },
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    onOpenTerminal()
+                                },
+                                modifier = Modifier.testTag("tools_terminal_item")
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onOpenSettings,
