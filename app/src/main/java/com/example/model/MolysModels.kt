@@ -31,7 +31,7 @@ enum class VoiceOption(
     ARJUN("arjun", "Arjun", "Indian · Clear & articulate"),
     PRIYA("priya", "Priya", "Indian · Smooth & friendly"),
     MARCUS("marcus", "Marcus", "American · Deep radio tone"),
-    STORYTELLER("storyteller", "Nature Narrator", "British · Warm, measured documentary style"),
+    STORYTELLER("storyteller", "David", "British · Warm, measured documentary style"),
     CRISP("crisp", "Crisp", "American · Fast briefing");
 
     companion object {
