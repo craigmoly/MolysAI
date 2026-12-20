@@ -22,6 +22,7 @@ Before using Wrangler, replace the Firebase project ID and KV namespace ID place
 
 - Firebase ID tokens are checked for signature, issuer, audience, expiry, and subject.
 - The OpenAI key remains a Cloudflare secret and is never sent to Android clients.
+- GitHub OAuth requests repository access so authenticated secure endpoints can read and write repositories.
 - Requests are limited per signed-in Firebase user to 10 per minute and 100 per day. KV limits are best-effort under simultaneous requests, not a guaranteed billing cap.
 - OpenAI API usage may incur charges and is not automatically free. An adult account owner must manage the OpenAI account, key, and any billing; do not add a payment method or increase spending limits without their approval.
 - Photo analysis and image generation are not implemented by this text-chat endpoint.

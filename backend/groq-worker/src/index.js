@@ -121,6 +121,7 @@ async function githubStart(request, env) {
   authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
   authorize.searchParams.set("redirect_uri", callback);
   authorize.searchParams.set("state", state);
+  authorize.searchParams.set("scope", "repo");
   authorize.searchParams.set("allow_signup", "false");
   return json({ authorization_url: authorize.toString() });
 }
@@ -198,6 +199,176 @@ async function githubDisconnect(request, env) {
   return json({ disconnected: true });
 }
 
+async function githubRecord(request, env) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { throw { status: 401, message: error.message }; }
+  if (!env.GITHUB_TOKEN_ENCRYPTION_KEY || !env.RATE_LIMITS) {
+    throw { status: 503, message: "GitHub is not fully configured on the secure service." };
+  }
+  const uidHash = await uidHashFor(claims.sub);
+  const stored = await env.RATE_LIMITS.get("gh:token:" + uidHash);
+  if (!stored) throw { status: 401, message: "Connect GitHub before using repository tools." };
+  try {
+    return await decryptGithubRecord(stored, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+  } catch {
+    await env.RATE_LIMITS.delete("gh:token:" + uidHash);
+    throw { status: 401, message: "The GitHub connection has expired. Reconnect GitHub." };
+  }
+}
+
+async function githubApi(record, path, options = {}) {
+  const response = await fetch("https://api.github.com" + path, {
+    ...options,
+    headers: {
+      "Authorization": "Bearer " + record.access_token,
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "MolysAI-Connector",
+      ...(options.headers || {})
+    }
+  });
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw }; }
+  if (!response.ok) {
+    throw { status: response.status, message: data.message || "GitHub returned an error." };
+  }
+  return data;
+}
+
+async function githubRepositories(request, env) {
+  try {
+    const record = await githubRecord(request, env);
+    const data = await githubApi(record, "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member");
+    return json({ repositories: data.map(repo => ({
+      owner: repo.owner?.login,
+      name: repo.name,
+      full_name: repo.full_name,
+      default_branch: repo.default_branch,
+      private: repo.private
+    })) });
+  } catch (error) {
+    return json({ error: error.message || "Could not list GitHub repositories." }, error.status || 502);
+  }
+}
+
+async function githubReadContent(request, env, url) {
+  try {
+    const record = await githubRecord(request, env);
+    const owner = url.pathname.split("/")[3];
+    const repo = url.pathname.split("/")[4];
+    const marker = `/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents`;
+    const rawPath = url.pathname.startsWith(marker)
+      ? decodeURIComponent(url.pathname.slice(marker.length).replace(/^\/+/, ""))
+      : "";
+    if (!owner || !repo) throw { status: 400, message: "Repository is required." };
+    const ref = url.searchParams.get("ref");
+    const path = rawPath ? "/" + rawPath.split("/").map(encodeURIComponent).join("/") : "";
+    const query = ref ? "?ref=" + encodeURIComponent(ref) : "";
+    const data = await githubApi(record, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents${path}${query}`);
+    if (Array.isArray(data)) {
+      return json({ type: "directory", entries: data.map(item => ({
+        name: item.name, path: item.path, type: item.type, size: item.size
+      })) });
+    }
+    if (data.type !== "file") return json({ type: data.type, path: data.path });
+    let text = "";
+    if (typeof data.content === "string") {
+      const normalized = data.content.replace(/\n/g, "");
+      text = new TextDecoder().decode(Uint8Array.from(atob(normalized), c => c.charCodeAt(0)));
+    }
+    return json({ type: "file", path: data.path, sha: data.sha, encoding: data.encoding, text });
+  } catch (error) {
+    return json({ error: error.message || "Could not read repository content." }, error.status || 502);
+  }
+}
+
+async function githubJsonBody(request) {
+  const raw = await request.text();
+  try { return JSON.parse(raw); } catch { throw { status: 400, message: "Invalid JSON request." }; }
+}
+
+async function githubWriteFile(request, env) {
+  try {
+    const record = await githubRecord(request, env);
+    const body = await githubJsonBody(request);
+    const owner = String(body.owner || "").trim();
+    const repo = String(body.repo || "").trim();
+    const path = String(body.path || "").trim().replace(/^\/+/, "");
+    const message = String(body.message || "").trim();
+    const branch = String(body.branch || "").trim();
+    const content = String(body.content || "");
+    const sha = String(body.sha || "").trim();
+    if (!owner || !repo || !path || !message || !branch) {
+      throw { status: 400, message: "owner, repo, path, message, and branch are required." };
+    }
+    if (path.includes("..") || path.length > 1024 || content.length > 2 * 1024 * 1024) {
+      throw { status: 400, message: "Invalid or oversized file path/content." };
+    }
+    const bytes = new TextEncoder().encode(content);
+    let encoded = "";
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      encoded += btoa(String.fromCharCode(...bytes.slice(offset, offset + chunkSize)));
+    }
+    const payload = { message, content: encoded, branch };
+    if (sha) payload.sha = sha;
+    const data = await githubApi(record,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
+    );
+    return json({ committed: true, sha: data.commit?.sha || data.content?.sha, path: data.content?.path || path });
+  } catch (error) {
+    return json({ error: error.message || "Could not write repository file." }, error.status || 502);
+  }
+}
+
+async function githubCreateBranch(request, env) {
+  try {
+    const record = await githubRecord(request, env);
+    const body = await githubJsonBody(request);
+    const owner = String(body.owner || "").trim();
+    const repo = String(body.repo || "").trim();
+    const branch = String(body.branch || "").trim();
+    const base = String(body.base || "").trim();
+    if (!owner || !repo || !branch || !base) throw { status: 400, message: "owner, repo, branch, and base are required." };
+    if (!/^[A-Za-z0-9._\/-]+$/.test(branch) || !/^[A-Za-z0-9._\/-]+$/.test(base)) {
+      throw { status: 400, message: "Invalid branch name." };
+    }
+    const baseRef = await githubApi(record, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${base.split("/").map(encodeURIComponent).join("/")}`);
+    const data = await githubApi(record, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "refs/heads/" + branch, sha: baseRef.object.sha })
+    });
+    return json({ created: true, branch: branch, sha: data.object?.sha });
+  } catch (error) {
+    return json({ error: error.message || "Could not create branch." }, error.status || 502);
+  }
+}
+
+async function githubCreatePull(request, env) {
+  try {
+    const record = await githubRecord(request, env);
+    const body = await githubJsonBody(request);
+    const owner = String(body.owner || "").trim();
+    const repo = String(body.repo || "").trim();
+    const head = String(body.head || "").trim();
+    const base = String(body.base || "").trim();
+    const title = String(body.title || "").trim();
+    const description = String(body.body || "");
+    if (!owner || !repo || !head || !base || !title) {
+      throw { status: 400, message: "owner, repo, head, base, and title are required." };
+    }
+    const data = await githubApi(record, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, head, base, body: description })
+    });
+    return json({ created: true, number: data.number, url: data.html_url });
+  } catch (error) {
+    return json({ error: error.message || "Could not create pull request." }, error.status || 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
@@ -206,6 +377,13 @@ export default {
     if (url.pathname === "/connect/github/callback" && request.method === "GET") return githubCallback(request, env);
     if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
     if (url.pathname === "/connect/github/disconnect" && request.method === "POST") return githubDisconnect(request, env);
+    if (url.pathname === "/github/repos" && request.method === "GET") return githubRepositories(request, env);
+    if (url.pathname === "/github/repos/write" && request.method === "PUT") return githubWriteFile(request, env);
+    if (url.pathname === "/github/repos/branch" && request.method === "POST") return githubCreateBranch(request, env);
+    if (url.pathname === "/github/repos/pull" && request.method === "POST") return githubCreatePull(request, env);
+    if (request.method === "GET" && url.pathname.startsWith("/github/repos/") && url.pathname.includes("/contents")) {
+      return githubReadContent(request, env, url);
+    }
     if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") {
       return json({ error: { message: "Not found" } }, 404);
     }
