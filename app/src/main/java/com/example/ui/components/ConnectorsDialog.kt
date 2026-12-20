@@ -89,7 +89,7 @@ fun ConnectorsDialog(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "The GitHub App is configured for read-only access: repository contents, issues, pull requests and Actions status. It cannot create or edit files.",
+                "GitHub access supports repository discovery, file reads and writes, branch creation, and pull request creation. MolysAI will keep write actions behind your explicit approval.",
                 style = MaterialTheme.typography.bodySmall, color = palette.muted
             )
             if (notice != null) {
