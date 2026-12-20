@@ -56,9 +56,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -120,6 +123,8 @@ fun TerminalDialog(
     var promptText by remember { mutableStateOf(engine.prompt()) }
     var historyCursor by remember { mutableIntStateOf(-1) }
     val listState = rememberLazyListState()
+    val commandFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val appendLine: (String, LineKind) -> Unit = { text, kind ->
         if (text.isNotEmpty()) {
@@ -147,6 +152,11 @@ fun TerminalDialog(
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        commandFocusRequester.requestFocus()
+        keyboardController?.show()
     }
 
     LaunchedEffect(lines.size) {
@@ -439,6 +449,7 @@ fun TerminalDialog(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = { runCommand(inputValue.text) }),
                                 modifier = Modifier
+                                    .focusRequester(commandFocusRequester)
                                     .fillMaxWidth()
                                     .testTag("terminal_command_input")
                             )
