@@ -34,3 +34,25 @@ The Android project uses **Firebase Authentication (Google Sign-In)**, **Cloud F
 The workflow validates the Google Sign-In configuration, runs unit tests and Android lint, and builds debug and release APKs uploaded as the `MolysAI-Android-APKs` artifact.
 
 **Note:** The release APK currently uses a generated debug signing key for testing and installation. It is not a production release signature. A production distribution build needs a private release keystore stored in GitHub Actions secrets.
+
+## Personal Connect
+
+Personal Connect is being introduced as a permission-controlled service layer.
+
+- GitHub connection remains server-side; access tokens are encrypted by the Cloudflare Worker.
+- The Android browser now supports up to 100 private, on-device HTTPS bookmarks. Bookmarks are stored only in the app's private preferences and are not imported from another browser.
+- The Worker exposes an authenticated connector catalogue, per-user permission preferences, and a connector activity history.
+- Read, search and draft are the default grants. Write, send and delete are disabled by default, and write approvals remain mandatory.
+- Google Drive, Google Calendar, Gmail and additional cloud providers are listed as setup-required/planned until their own OAuth clients and provider-specific scopes are configured.
+
+### Personal Connect Worker configuration
+
+Use Cloudflare Worker secrets (not `[vars]`) for provider credentials:
+
+```bash
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
+npx wrangler secret put GITHUB_TOKEN_ENCRYPTION_KEY
+```
+
+Google and other providers must use separate OAuth credentials and the narrowest scopes required. Never commit provider tokens, client secrets, encryption keys, or personal browsing data to this repository.
