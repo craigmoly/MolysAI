@@ -715,11 +715,9 @@ async function webSearch(request, env) {
     const searchUrl = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
     const page = await fetchPublicWebPage(searchUrl, "text/html");
     const html = page.text;
-    const blocks = html.match(/<div[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi) || [];
     const results = [];
-    for (const block of blocks) {
-      const link = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-      if (!link) continue;
+    const linkPattern = /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    for (const link of html.matchAll(linkPattern)) {
       let href = decodeHtmlText(link[1]);
       try {
         const parsed = new URL(href, "https://duckduckgo.com");
@@ -727,11 +725,12 @@ async function webSearch(request, env) {
         if (redirect) href = decodeURIComponent(redirect);
       } catch { continue; }
       if (!isPublicWebUrl(href)) continue;
-      const snippetMatch = block.match(/<a[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/a>|<div[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+      const following = html.slice(link.index, link.index + 3000);
+      const snippetMatch = following.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>/i);
       results.push({
         title: stripHtml(link[2]).slice(0, 240),
         url: href,
-        snippet: stripHtml(snippetMatch?.[1] || snippetMatch?.[2] || "").slice(0, 600)
+        snippet: stripHtml(snippetMatch?.[1] || "").slice(0, 600)
       });
       if (results.length >= limit) break;
     }
