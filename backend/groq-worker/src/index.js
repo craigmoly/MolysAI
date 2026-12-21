@@ -918,13 +918,17 @@ export default {
           let result;
           try {
             const args = JSON.parse(call?.function?.arguments || "{}");
+            if (!(await checkLimit(env.RATE_LIMITS, uidHash, "web-tool-minute", 15, 60)) ||
+                !(await checkLimit(env.RATE_LIMITS, uidHash, "web-tool-day", 100, 86400))) {
+              throw new Error("MolysAI web usage limit reached. Try again later.");
+            }
             if (name === "web_search" && canSearchWeb) {
               const query = typeof args.query === "string" ? args.query.trim().slice(0, WEB_MAX_QUERY) : "";
               if (!query) throw new Error("A search query is required.");
               const searchUrl = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
               const page = await fetchPublicWebPage(searchUrl, "text/html");
               const results = [];
-              const linkPattern = /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+              const linkPattern = /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
               for (const link of page.text.matchAll(linkPattern)) {
                 let href = decodeHtmlText(link[1]);
                 try {
@@ -934,7 +938,7 @@ export default {
                 } catch { continue; }
                 if (!isPublicWebUrl(href)) continue;
                 const following = page.text.slice(link.index, link.index + 3000);
-                const snippetMatch = following.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div)>/i);
+                const snippetMatch = following.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>/i);
                 results.push({ title: stripHtml(link[2]).slice(0, 200), url: href, snippet: stripHtml(snippetMatch?.[1] || "").slice(0, 500) });
                 if (results.length >= 5) break;
               }
