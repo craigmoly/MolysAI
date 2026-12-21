@@ -532,7 +532,8 @@ async function googleDriveDisconnect(request, env) {
 // Personal Connect: provider catalogue, per-user grants and append-only activity trail.
 // Provider OAuth credentials are configured as Worker secrets; never shipped in the APK.
 const PERSONAL_CONNECTORS = [
-  { id: "web", name: "Public Web", category: "web", status: "available",\n    capabilities: ["read", "search"] },\n  { id: "github", name: "GitHub", category: "development", status: "available",
+  { id: "web", name: "Public Web", category: "web", status: "available",
+    capabilities: ["read", "search"] },\n  { id: "github", name: "GitHub", category: "development", status: "available",
     capabilities: ["read", "search", "draft", "write"] },
   { id: "google_drive", name: "Google Drive", category: "cloud_storage", status: "available",
     capabilities: ["read", "search", "draft", "write"] },
