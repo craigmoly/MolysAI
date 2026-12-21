@@ -510,10 +510,12 @@ async function personalConnectCatalog(request, env) {
     const saved = env.RATE_LIMITS ? await env.RATE_LIMITS.get("pc:permissions:" + uidHash) : null;
     const permissions = saved ? JSON.parse(saved) : {};
     const githubConnected = env.RATE_LIMITS ? !!(await env.RATE_LIMITS.get("gh:token:" + uidHash)) : false;
+    const googleDriveConnected = env.RATE_LIMITS ? !!(await env.RATE_LIMITS.get("gd:token:" + uidHash)) : false;
     return json({
       connectors: PERSONAL_CONNECTORS.map(item => ({
         ...item,
-        connected: item.id === "github" ? githubConnected : false,
+        connected: item.id === "github" ? githubConnected :
+          item.id === "google_drive" ? googleDriveConnected : false,
         permissions: { ...DEFAULT_CONNECTOR_GRANTS, ...(permissions[item.id] || {}) }
       }))
     });
