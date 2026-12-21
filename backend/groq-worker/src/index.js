@@ -641,7 +641,7 @@ function isPublicWebUrl(value) {
 
   // URL normalizes many unusual IPv4 forms (decimal, octal and hexadecimal)
   // before hostname is read, so rejecting IP literals here also rejects those.
-  const host = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!host || !host.includes(".") || host.length > 253) return false;
   if (host === "localhost" || host.endsWith(".localhost") ||
       host.endsWith(".local") || host.endsWith(".internal") ||
@@ -649,14 +649,14 @@ function isPublicWebUrl(value) {
       host.endsWith(".example") || host.endsWith(".onion") ||
       host.endsWith(".arpa")) return false;
   if (/^[0-9.]+$/.test(host) || host.includes(":")) return false;
-  if (!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) return false;
+  if (!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) return false;
   return true;
 }
 
 async function readBoundedResponse(response) {
   const lengthHeader = response.headers.get("Content-Length");
   if (lengthHeader !== null) {
-    if (!/^\\d+$/.test(lengthHeader) || Number(lengthHeader) > WEB_MAX_PAGE_BYTES) {
+    if (!/^\d+$/.test(lengthHeader) || Number(lengthHeader) > WEB_MAX_PAGE_BYTES) {
       try { await response.body?.cancel(); } catch {}
       throw new Error("The webpage is too large or has an invalid size.");
     }
@@ -710,7 +710,7 @@ async function fetchPublicWebPage(value, accept) {
       throw new Error("Website returned HTTP " + response.status + ".");
     }
     const type = (response.headers.get("Content-Type") || "").toLowerCase();
-    if (!/(text\\/html|application\\/xhtml\\+xml|application\\/json|text\\/plain)/.test(type)) {
+    if (!/(text\/html|application\/xhtml\+xml|application\/json|text\/plain)/.test(type)) {
       try { await response.body?.cancel(); } catch {}
       throw new Error("This web tool supports public HTML, JSON and plain-text pages only.");
     }
