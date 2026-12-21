@@ -6,9 +6,11 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.longOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,6 +36,21 @@ data class GitHubFile(
     val sha: String?,
     val text: String
 )
+
+data class GitHubEntry(
+    val name: String,
+    val path: String,
+    val type: String,
+    val size: Long = 0L
+) {
+    val isDirectory: Boolean get() = type == "dir"
+}
+
+sealed interface GitHubContentResult {
+    data class Directory(val entries: List<GitHubEntry>) : GitHubContentResult
+    data class File(val file: GitHubFile) : GitHubContentResult
+    data class Other(val type: String, val path: String) : GitHubContentResult
+}
 
 class GitHubConnectorRepository {
     private val baseUrl: String
@@ -122,16 +139,64 @@ class GitHubConnectorRepository {
         }.orEmpty().filter { it.fullName.isNotBlank() }
     }
 
-    suspend fun readFile(owner: String, repo: String, branch: String, path: String): GitHubFile {
-        val encodedPath = path.trim('/').split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-        val ref = java.net.URLEncoder.encode(branch, "UTF-8").replace("+", "%20")
-        val url = "/github/repos/$owner/$repo/contents/${encodedPath}?ref=$ref"
+    private fun encodeSegment(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    suspend fun listContents(
+        owner: String,
+        repo: String,
+        branch: String,
+        path: String = ""
+    ): GitHubContentResult {
+        val cleanPath = path.trim().trim('/')
+        val encodedOwner = encodeSegment(owner)
+        val encodedRepo = encodeSegment(repo)
+        val pathSegment = if (cleanPath.isEmpty()) {
+            ""
+        } else {
+            "/" + cleanPath.split('/').filter { it.isNotEmpty() }.joinToString("/") { encodeSegment(it) }
+        }
+        val query = if (branch.isBlank()) "" else "?ref=${encodeSegment(branch.trim())}"
+        val url = "/github/repos/$encodedOwner/$encodedRepo/contents$pathSegment$query"
         val response = Json.parseToJsonElement(request(url)).jsonObject
-        return GitHubFile(
-            path = response["path"]?.jsonPrimitive?.content.orEmpty(),
-            sha = response["sha"]?.jsonPrimitive?.content,
-            text = response["text"]?.jsonPrimitive?.content.orEmpty()
-        )
+        return when (response["type"]?.jsonPrimitive?.contentOrNull) {
+            "directory" -> {
+                val entries = response["entries"]?.jsonArray?.mapNotNull { element ->
+                    val item = element.jsonObject
+                    val entryPath = item["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val entryName = item["name"]?.jsonPrimitive?.contentOrNull ?: entryPath.substringAfterLast('/')
+                    GitHubEntry(
+                        name = entryName,
+                        path = entryPath,
+                        type = item["type"]?.jsonPrimitive?.contentOrNull ?: "file",
+                        size = item["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    )
+                }.orEmpty().sortedWith(
+                    compareByDescending<GitHubEntry> { it.isDirectory }
+                        .thenBy { it.name.lowercase() }
+                )
+                GitHubContentResult.Directory(entries)
+            }
+            "file" -> GitHubContentResult.File(
+                GitHubFile(
+                    path = response["path"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    sha = response["sha"]?.jsonPrimitive?.contentOrNull,
+                    text = response["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                )
+            )
+            else -> GitHubContentResult.Other(
+                type = response["type"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                path = response["path"]?.jsonPrimitive?.contentOrNull ?: cleanPath
+            )
+        }
+    }
+
+    suspend fun readFile(owner: String, repo: String, branch: String, path: String): GitHubFile {
+        return when (val result = listContents(owner, repo, branch, path)) {
+            is GitHubContentResult.File -> result.file
+            is GitHubContentResult.Directory -> throw IllegalStateException("'$path' is a folder. Open it in the Browse tab.")
+            is GitHubContentResult.Other -> throw IllegalStateException("Cannot preview this GitHub item (${result.type.ifBlank { "unknown" }}).")
+        }
     }
 
     suspend fun writeFile(owner: String, repo: String, branch: String, path: String, message: String, content: String, sha: String? = null): String {

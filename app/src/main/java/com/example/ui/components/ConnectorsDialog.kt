@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.AlertDialog
@@ -61,12 +62,20 @@ fun ConnectorsDialog(
     onWebSearchChange: (Boolean) -> Unit,
     onGoogleDriveConnect: () -> Unit,
     onGoogleDriveDisconnect: () -> Unit,
+    driveReadEnabled: Boolean = true,
+    driveWriteEnabled: Boolean = false,
+    driveDeleteEnabled: Boolean = false,
+    onDriveReadChange: (Boolean) -> Unit = {},
+    onDriveChangesToggle: (Boolean) -> Unit = {},
     onBrowseGitHubRepos: () -> Unit = {},
+    onBrowseGoogleDriveFiles: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
+    onOpenLocalFolder: () -> Unit = {},
     activity: List<ConnectorActivity> = emptyList()
 ) {
     val palette = LocalMolysPalette.current
     var confirmEnableGitHubWrites by remember { mutableStateOf(false) }
+    var confirmEnableDriveChanges by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -209,13 +218,108 @@ fun ConnectorsDialog(
                 Text(stringResource(R.string.connectors_open_browser))
             }
             Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.connectors_local_folder_title),
+                color = palette.foreground,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.connectors_local_folder_desc),
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onOpenLocalFolder,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("connectors_open_local_folder_button")
+            ) {
+                androidx.compose.material3.Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.width(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.connectors_local_folder_open))
+            }
+            Spacer(Modifier.height(10.dp))
             ConnectorService(
                 title = "Google Drive",
-                subtitle = "Secure Google Drive sign-in; selected-file tools are being added next",
+                subtitle = "Search, preview, create, and delete files in MolysAI’s Drive scope",
                 account = if (driveConnected) "Google Drive" else null,
                 busy = busy,
                 onAction = if (driveConnected) onGoogleDriveDisconnect else onGoogleDriveConnect
             )
+            Spacer(Modifier.height(6.dp))
+            val driveChangesEnabled = driveWriteEnabled && driveDeleteEnabled
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) { onDriveReadChange(!driveReadEnabled) }
+                    .padding(vertical = 4.dp)
+                    .testTag("drive_read_permission_row")
+            ) {
+                Checkbox(
+                    checked = driveReadEnabled,
+                    onCheckedChange = onDriveReadChange,
+                    enabled = !busy,
+                    modifier = Modifier.testTag("drive_read_checkbox")
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Read Google Drive files", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
+                    Text("Allow MolysAI to list and preview files in its Drive scope.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) {
+                        if (!driveChangesEnabled) confirmEnableDriveChanges = true
+                        else onDriveChangesToggle(false)
+                    }
+                    .padding(vertical = 4.dp)
+                    .testTag("drive_changes_permission_row")
+            ) {
+                Checkbox(
+                    checked = driveChangesEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) confirmEnableDriveChanges = true
+                        else onDriveChangesToggle(false)
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.testTag("drive_changes_checkbox")
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Allow Google Drive changes", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (driveChangesEnabled) "Enabled. Each create or delete still asks first."
+                        else "Off by default. Lets you create and delete Drive files with confirmation.",
+                        color = if (driveChangesEnabled) palette.accent else palette.muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            if (driveConnected) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onBrowseGoogleDriveFiles,
+                    enabled = !busy && driveReadEnabled,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("browse_google_drive_files_button")
+                ) {
+                    Text(stringResource(R.string.google_drive_browse_button))
+                }
+            }
             Spacer(Modifier.height(10.dp))
             ConnectorService(
                 title = "Cloud storage",
@@ -308,6 +412,43 @@ fun ConnectorsDialog(
                         contentColor = palette.accentForeground
                     ),
                     modifier = Modifier.testTag("confirm_enable_github_writes")
+                ) {
+                    Text("Enable")
+                }
+            }
+        )
+    }
+
+    if (confirmEnableDriveChanges) {
+        AlertDialog(
+            onDismissRequest = { confirmEnableDriveChanges = false },
+            containerColor = palette.card,
+            title = { Text("Enable Google Drive changes?", color = palette.foreground) },
+            text = {
+                Text(
+                    "MolysAI will be allowed to create and delete files inside its Google Drive scope. Every individual change will still ask for your confirmation first.",
+                    color = palette.muted
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmEnableDriveChanges = false },
+                    modifier = Modifier.testTag("cancel_enable_drive_changes")
+                ) {
+                    Text(stringResource(R.string.cancel), color = palette.muted)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmEnableDriveChanges = false
+                        onDriveChangesToggle(true)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.accentForeground
+                    ),
+                    modifier = Modifier.testTag("confirm_enable_drive_changes")
                 ) {
                     Text("Enable")
                 }

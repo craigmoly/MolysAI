@@ -32,8 +32,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Save
@@ -77,6 +79,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.connectors.GitHubConnectorRepository
+import com.example.connectors.GitHubContentResult
+import com.example.connectors.GitHubEntry
 import com.example.connectors.GitHubRepository
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMolysPalette
@@ -109,12 +113,15 @@ private sealed interface PendingGitHubMutation {
 
 private enum class GitHubDraftSheet { BRANCH, COMMIT, PR }
 
+private enum class GitHubRepoTab { BROWSE, FILE }
+
 @Composable
 fun GitHubRepoDialog(
     repository: GitHubConnectorRepository,
     canRead: Boolean,
     canWrite: Boolean,
     onEnableWrite: (() -> Unit)? = null,
+    onAskAiAboutFile: ((repoFullName: String, path: String, content: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = LocalMolysPalette.current
@@ -125,6 +132,12 @@ fun GitHubRepoDialog(
     var loadingRepos by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var selectedRepo by remember { mutableStateOf<GitHubRepository?>(null) }
+    var repoTab by remember { mutableStateOf(GitHubRepoTab.BROWSE) }
+
+    var currentDirPath by remember { mutableStateOf("") }
+    var dirEntries by remember { mutableStateOf<List<GitHubEntry>>(emptyList()) }
+    var loadingDir by remember { mutableStateOf(false) }
+    var dirRefreshTrigger by remember { mutableIntStateOf(0) }
 
     var branchField by remember { mutableStateOf(TextFieldValue("")) }
     var pathField by remember { mutableStateOf(TextFieldValue("")) }
@@ -157,17 +170,58 @@ fun GitHubRepoDialog(
         }
     }
 
+    LaunchedEffect(selectedRepo, currentDirPath, dirRefreshTrigger, canRead) {
+        val repo = selectedRepo ?: return@LaunchedEffect
+        if (!canRead) {
+            dirEntries = emptyList()
+            return@LaunchedEffect
+        }
+        val branch = branchField.text.trim().ifBlank { repo.defaultBranch.ifBlank { "main" } }
+        loadingDir = true
+        errorMessage = null
+        try {
+            when (val result = repository.listContents(repo.owner, repo.name, branch, currentDirPath)) {
+                is GitHubContentResult.Directory -> dirEntries = result.entries
+                is GitHubContentResult.File -> {
+                    loadedPath = result.file.path
+                    loadedSha = result.file.sha
+                    pathField = TextFieldValue(result.file.path)
+                    editorField = TextFieldValue(result.file.text)
+                    repoTab = GitHubRepoTab.FILE
+                }
+                is GitHubContentResult.Other -> {
+                    dirEntries = emptyList()
+                    errorMessage = "Cannot browse this item (${result.type.ifBlank { "unknown" }})."
+                }
+            }
+        } catch (e: Exception) {
+            errorMessage = e.message ?: "Could not load folder contents."
+            dirEntries = emptyList()
+        } finally {
+            loadingDir = false
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         BackHandler {
-            if (selectedRepo != null) {
-                selectedRepo = null
-                errorMessage = null
-                statusMessage = null
-            } else {
-                onDismiss()
+            when {
+                selectedRepo != null && repoTab == GitHubRepoTab.FILE -> {
+                    repoTab = GitHubRepoTab.BROWSE
+                }
+                selectedRepo != null && currentDirPath.isNotEmpty() -> {
+                    currentDirPath = currentDirPath.substringBeforeLast('/', "")
+                }
+                selectedRepo != null -> {
+                    selectedRepo = null
+                    currentDirPath = ""
+                    dirEntries = emptyList()
+                    errorMessage = null
+                    statusMessage = null
+                }
+                else -> onDismiss()
             }
         }
 
@@ -189,9 +243,17 @@ fun GitHubRepoDialog(
                     if (selectedRepo != null) {
                         IconButton(
                             onClick = {
-                                selectedRepo = null
-                                errorMessage = null
-                                statusMessage = null
+                                when {
+                                    repoTab == GitHubRepoTab.FILE -> repoTab = GitHubRepoTab.BROWSE
+                                    currentDirPath.isNotEmpty() -> currentDirPath = currentDirPath.substringBeforeLast('/', "")
+                                    else -> {
+                                        selectedRepo = null
+                                        currentDirPath = ""
+                                        dirEntries = emptyList()
+                                        errorMessage = null
+                                        statusMessage = null
+                                    }
+                                }
                             },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -221,10 +283,12 @@ fun GitHubRepoDialog(
                             )
                         }
                     }
-                    if (canRead && selectedRepo == null) {
+                    if (canRead && (selectedRepo == null || repoTab == GitHubRepoTab.BROWSE)) {
                         IconButton(
-                            onClick = { refreshTrigger++ },
-                            enabled = !loadingRepos && !busy,
+                            onClick = {
+                                if (selectedRepo == null) refreshTrigger++ else dirRefreshTrigger++
+                            },
+                            enabled = !loadingRepos && !loadingDir && !busy,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("github_refresh_repos_button")
@@ -355,6 +419,9 @@ fun GitHubRepoDialog(
                                         .border(1.dp, palette.line, RoundedCornerShape(12.dp))
                                         .clickable {
                                             selectedRepo = repo
+                                            repoTab = GitHubRepoTab.BROWSE
+                                            currentDirPath = ""
+                                            dirEntries = emptyList()
                                             branchField = TextFieldValue(repo.defaultBranch.ifBlank { "main" })
                                             pathField = TextFieldValue("")
                                             editorField = TextFieldValue("")
@@ -407,127 +474,314 @@ fun GitHubRepoDialog(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = branchField,
-                                onValueChange = { branchField = it },
-                                label = { Text("Branch") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(0.42f)
-                                    .testTag("github_branch_input")
-                            )
-                            OutlinedTextField(
-                                value = pathField,
-                                onValueChange = { pathField = it },
-                                label = { Text("File path") },
-                                placeholder = { Text("README.md") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(0.58f)
-                                    .testTag("github_path_input")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    val branch = branchField.text.trim()
-                                    val path = pathField.text.trim().trimStart('/')
-                                    if (branch.isEmpty() || path.isEmpty()) {
-                                        errorMessage = "Enter both a branch and a file path."
-                                        return@Button
-                                    }
-                                    scope.launch {
-                                        busy = true
-                                        errorMessage = null
-                                        statusMessage = null
-                                        try {
-                                            val file = repository.readFile(repo.owner, repo.name, branch, path)
-                                            loadedPath = file.path.ifBlank { path }
-                                            loadedSha = file.sha
-                                            editorField = TextFieldValue(file.text)
-                                            statusMessage = "Loaded ${loadedPath} (${file.text.length} chars)"
-                                        } catch (e: Exception) {
-                                            errorMessage = e.message ?: "Could not load file."
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                },
-                                enabled = !busy,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = palette.accent,
-                                    contentColor = palette.accentForeground
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("github_load_file_button")
-                            ) {
-                                Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (busy) "Loading…" else stringResource(R.string.github_browser_load_file))
-                            }
-                            Text(
-                                text = loadedSha?.let { "SHA ${it.take(7)}" } ?: "Unsaved / new",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(palette.card)
                                 .border(1.dp, palette.line, RoundedCornerShape(12.dp))
-                                .verticalScroll(rememberScrollState())
-                                .horizontalScroll(rememberScrollState())
-                                .padding(12.dp)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            BasicTextField(
-                                value = editorField,
-                                onValueChange = { if (canWrite) editorField = it },
-                                readOnly = !canWrite,
-                                textStyle = TextStyle(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    color = palette.foreground
-                                ),
-                                cursorBrush = SolidColor(palette.accent),
+                            GitHubRepoTab.entries.forEach { tab ->
+                                val selected = repoTab == tab
+                                val label = if (tab == GitHubRepoTab.BROWSE) {
+                                    stringResource(R.string.github_browser_browse_tab)
+                                } else {
+                                    stringResource(R.string.github_browser_file_tab)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (selected) palette.accent else androidx.compose.ui.graphics.Color.Transparent)
+                                        .clickable { repoTab = tab }
+                                        .testTag("github_tab_${tab.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) palette.accentForeground else palette.muted
+                                    )
+                                }
+                            }
+                        }
+
+                        if (repoTab == GitHubRepoTab.BROWSE) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("github_file_editor"),
-                                decorationBox = { inner ->
-                                    if (editorField.text.isEmpty()) {
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { currentDirPath = "" },
+                                    modifier = Modifier.height(48.dp).testTag("github_crumb_root")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.github_browser_root),
+                                        color = if (currentDirPath.isEmpty()) palette.foreground else palette.accent
+                                    )
+                                }
+                                val parts = currentDirPath.split('/').filter { it.isNotEmpty() }
+                                parts.forEachIndexed { idx, part ->
+                                    Text("/", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                                    val target = parts.take(idx + 1).joinToString("/")
+                                    TextButton(
+                                        onClick = { currentDirPath = target },
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
                                         Text(
-                                            text = if (canWrite) {
-                                                "Load a file above, or type content to create a new file."
-                                            } else {
-                                                "Load a file above to inspect its contents."
-                                            },
-                                            style = TextStyle(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 13.sp,
-                                                color = palette.muted
-                                            )
+                                            text = part,
+                                            color = if (idx == parts.lastIndex) palette.foreground else palette.accent
                                         )
                                     }
-                                    inner()
                                 }
-                            )
+                            }
+
+                            if (loadingDir || busy) {
+                                Box(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = palette.accent)
+                                }
+                            } else if (dirEntries.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.github_browser_empty_folder),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = palette.muted
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
+                                ) {
+                                    items(dirEntries, key = { it.path }) { entry ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(palette.card)
+                                                .border(1.dp, palette.line, RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    if (entry.isDirectory) {
+                                                        currentDirPath = entry.path
+                                                    } else {
+                                                        val branch = branchField.text.trim().ifBlank { repo.defaultBranch.ifBlank { "main" } }
+                                                        scope.launch {
+                                                            busy = true
+                                                            errorMessage = null
+                                                            statusMessage = null
+                                                            try {
+                                                                val file = repository.readFile(repo.owner, repo.name, branch, entry.path)
+                                                                loadedPath = file.path.ifBlank { entry.path }
+                                                                loadedSha = file.sha
+                                                                pathField = TextFieldValue(loadedPath.orEmpty())
+                                                                editorField = TextFieldValue(file.text)
+                                                                statusMessage = "Loaded ${loadedPath} (${file.text.length} chars)"
+                                                                repoTab = GitHubRepoTab.FILE
+                                                            } catch (e: Exception) {
+                                                                errorMessage = e.message ?: "Could not load file."
+                                                            } finally {
+                                                                busy = false
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                                .testTag("github_entry_${entry.name}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (entry.isDirectory) Icons.Outlined.Folder else Icons.Outlined.Description,
+                                                contentDescription = if (entry.isDirectory) "Folder" else "File",
+                                                tint = if (entry.isDirectory) palette.accent else palette.muted,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = entry.name,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = if (entry.isDirectory) FontWeight.Medium else FontWeight.Normal
+                                                    ),
+                                                    color = palette.foreground,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (!entry.isDirectory && entry.size > 0L) {
+                                                    Text(
+                                                        text = formatGitHubSize(entry.size),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.muted
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = branchField,
+                                    onValueChange = { branchField = it },
+                                    label = { Text("Branch") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(0.42f)
+                                        .testTag("github_branch_input")
+                                )
+                                OutlinedTextField(
+                                    value = pathField,
+                                    onValueChange = { pathField = it },
+                                    label = { Text("File path") },
+                                    placeholder = { Text("README.md") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(0.58f)
+                                        .testTag("github_path_input")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val branch = branchField.text.trim()
+                                        val path = pathField.text.trim().trimStart('/')
+                                        if (branch.isEmpty() || path.isEmpty()) {
+                                            errorMessage = "Enter both a branch and a file path."
+                                            return@Button
+                                        }
+                                        scope.launch {
+                                            busy = true
+                                            errorMessage = null
+                                            statusMessage = null
+                                            try {
+                                                when (val result = repository.listContents(repo.owner, repo.name, branch, path)) {
+                                                    is GitHubContentResult.Directory -> {
+                                                        currentDirPath = path
+                                                        dirEntries = result.entries
+                                                        repoTab = GitHubRepoTab.BROWSE
+                                                    }
+                                                    is GitHubContentResult.File -> {
+                                                        val file = result.file
+                                                        loadedPath = file.path.ifBlank { path }
+                                                        loadedSha = file.sha
+                                                        editorField = TextFieldValue(file.text)
+                                                        statusMessage = "Loaded ${loadedPath} (${file.text.length} chars)"
+                                                    }
+                                                    is GitHubContentResult.Other -> {
+                                                        errorMessage = "Cannot preview this item (${result.type.ifBlank { "unknown" }})."
+                                                    }
+                                                }
+                                            } catch (e: Exception) {
+                                                errorMessage = e.message ?: "Could not load file."
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accent,
+                                        contentColor = palette.accentForeground
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("github_load_file_button")
+                                ) {
+                                    Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (busy) "Loading…" else stringResource(R.string.github_browser_load_file))
+                                }
+                                if (onAskAiAboutFile != null && editorField.text.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            val label = loadedPath ?: pathField.text.trim().ifBlank { "file" }
+                                            onAskAiAboutFile(repo.fullName, label, editorField.text)
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("github_ask_ai_file_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ChatBubbleOutline,
+                                            contentDescription = stringResource(R.string.github_ask_ai_file),
+                                            tint = palette.accent
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = loadedSha?.let { "SHA ${it.take(7)}" } ?: "Unsaved / new",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.line, RoundedCornerShape(12.dp))
+                                    .verticalScroll(rememberScrollState())
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(12.dp)
+                            ) {
+                                BasicTextField(
+                                    value = editorField,
+                                    onValueChange = { if (canWrite) editorField = it },
+                                    readOnly = !canWrite,
+                                    textStyle = TextStyle(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 13.sp,
+                                        lineHeight = 20.sp,
+                                        color = palette.foreground
+                                    ),
+                                    cursorBrush = SolidColor(palette.accent),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("github_file_editor"),
+                                    decorationBox = { inner ->
+                                        if (editorField.text.isEmpty()) {
+                                            Text(
+                                                text = if (canWrite) {
+                                                    "Select a file in Browse, or type content to create a new file."
+                                                } else {
+                                                    "Select a file in Browse or load a path above to inspect it."
+                                                },
+                                                style = TextStyle(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 13.sp,
+                                                    color = palette.muted
+                                                )
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                )
+                            }
                         }
 
                         if (canWrite) {
@@ -940,4 +1194,10 @@ private fun GitHubActionDraftDialog(
             }
         }
     )
+}
+
+private fun formatGitHubSize(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "${"%.1f".format(bytes / 1024.0)} KB"
+    else -> "${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
 }

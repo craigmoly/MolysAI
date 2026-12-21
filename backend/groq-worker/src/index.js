@@ -529,6 +529,292 @@ async function googleDriveDisconnect(request, env) {
   return json({ disconnected: true, provider_revoked: providerRevoked });
 }
 
+const DRIVE_MAX_PREVIEW_BYTES = 512 * 1024;
+const DRIVE_MAX_CREATE_BYTES = 1024 * 1024;
+const DRIVE_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
+
+async function googleDriveRecord(request, env) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { throw { status: 401, message: error.message }; }
+  if (!env.GITHUB_TOKEN_ENCRYPTION_KEY || !env.RATE_LIMITS) {
+    throw { status: 503, message: "Google Drive is not fully configured on the secure service." };
+  }
+  const uidHash = await uidHashFor(claims.sub);
+  const key = "gd:token:" + uidHash;
+  const stored = await env.RATE_LIMITS.get(key);
+  if (!stored) throw { status: 401, message: "Connect Google Drive before using Drive files." };
+  let record;
+  try {
+    record = await decryptGithubRecord(stored, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+  } catch {
+    await env.RATE_LIMITS.delete(key);
+    throw { status: 401, message: "The Google Drive connection expired. Reconnect Google Drive." };
+  }
+  // Refresh access token if it expires within the next 60 seconds.
+  if (record.expires_at && Date.now() >= record.expires_at - 60_000 && record.refresh_token) {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      throw { status: 503, message: "Google Drive refresh is not configured on the secure service." };
+    }
+    const refreshResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
+      body: new URLSearchParams({
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        refresh_token: record.refresh_token,
+        grant_type: "refresh_token"
+      })
+    });
+    const refreshData = await refreshResponse.json().catch(() => ({}));
+    if (!refreshResponse.ok || !refreshData.access_token || refreshData.error) {
+      await env.RATE_LIMITS.delete(key);
+      throw { status: 401, message: "Google Drive access expired. Reconnect Google Drive." };
+    }
+    record = {
+      ...record,
+      access_token: refreshData.access_token,
+      expires_at: Date.now() + Number(refreshData.expires_in || 3600) * 1000,
+      scope: refreshData.scope || record.scope
+    };
+    const encrypted = await encryptGithubRecord(record, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+    await env.RATE_LIMITS.put(key, encrypted);
+  }
+  return { record, uidHash };
+}
+
+async function googleDriveFetch(record, path, options = {}) {
+  return fetch("https://www.googleapis.com" + path, {
+    ...options,
+    headers: {
+      "Authorization": "Bearer " + record.access_token,
+      ...(options.headers || {})
+    }
+  });
+}
+
+function isDriveTextMime(mimeType = "") {
+  const mime = mimeType.toLowerCase();
+  return mime.startsWith("text/") || [
+    "application/json",
+    "application/xml",
+    "application/javascript",
+    "application/x-yaml",
+    "application/yaml",
+    "application/markdown"
+  ].includes(mime);
+}
+
+async function readDriveBoundedText(response, maxBytes = DRIVE_MAX_PREVIEW_BYTES) {
+  if (!response.body) return { text: "", truncated: false };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  let total = 0;
+  let output = "";
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (total + value.byteLength > maxBytes) {
+        const remaining = maxBytes - total;
+        if (remaining > 0) output += decoder.decode(value.slice(0, remaining), { stream: true });
+        truncated = true;
+        try { await reader.cancel(); } catch {}
+        break;
+      }
+      total += value.byteLength;
+      output += decoder.decode(value, { stream: true });
+    }
+    output += decoder.decode();
+    return { text: output, truncated };
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
+async function googleDriveListFiles(request, env, url) {
+  try {
+    await requireConnectorPermission(request, env, "google_drive", "read");
+    const { record } = await googleDriveRecord(request, env);
+    const rawQuery = (url.searchParams.get("q") || "").trim().slice(0, 120);
+    const pageToken = (url.searchParams.get("pageToken") || "").trim();
+    const parts = ["trashed = false"];
+    if (rawQuery) {
+      const escaped = rawQuery.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      parts.push(`name contains '${escaped}'`);
+    }
+    const params = new URLSearchParams({
+      q: parts.join(" and "),
+      pageSize: "50",
+      orderBy: "modifiedTime desc",
+      fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink)"
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const response = await googleDriveFetch(record, "/drive/v3/files?" + params.toString(), {
+      headers: { "Accept": "application/json" }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw { status: response.status, message: data?.error?.message || "Could not list Google Drive files." };
+    }
+    return json({
+      files: Array.isArray(data.files) ? data.files.map(file => ({
+        id: file.id,
+        name: file.name,
+        mimeType: file.mimeType || "",
+        size: file.size ? Number(file.size) : null,
+        modifiedTime: file.modifiedTime || null,
+        webViewLink: file.webViewLink || null
+      })) : [],
+      nextPageToken: data.nextPageToken || null
+    });
+  } catch (error) {
+    return json({ error: error.message || "Could not list Google Drive files." }, error.status || 502);
+  }
+}
+
+async function googleDriveReadFile(request, env, fileId) {
+  try {
+    await requireConnectorPermission(request, env, "google_drive", "read");
+    if (!DRIVE_ID_PATTERN.test(fileId)) {
+      throw { status: 400, message: "Invalid Google Drive file ID." };
+    }
+    const { record } = await googleDriveRecord(request, env);
+    const metaResponse = await googleDriveFetch(
+      record,
+      `/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,modifiedTime,webViewLink`,
+      { headers: { "Accept": "application/json" } }
+    );
+    const meta = await metaResponse.json().catch(() => ({}));
+    if (!metaResponse.ok) {
+      throw { status: metaResponse.status, message: meta?.error?.message || "Could not read Google Drive file." };
+    }
+    const mimeType = meta.mimeType || "";
+    let contentResponse = null;
+    if (mimeType === "application/vnd.google-apps.document" || mimeType === "application/vnd.google-apps.presentation") {
+      contentResponse = await googleDriveFetch(
+        record,
+        `/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/plain`
+      );
+    } else if (mimeType === "application/vnd.google-apps.spreadsheet") {
+      contentResponse = await googleDriveFetch(
+        record,
+        `/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/csv`
+      );
+    } else if (isDriveTextMime(mimeType)) {
+      contentResponse = await googleDriveFetch(
+        record,
+        `/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`
+      );
+    }
+    if (!contentResponse) {
+      return json({
+        id: meta.id,
+        name: meta.name,
+        mimeType,
+        size: meta.size ? Number(meta.size) : null,
+        modifiedTime: meta.modifiedTime || null,
+        webViewLink: meta.webViewLink || null,
+        previewable: false,
+        text: "",
+        truncated: false
+      });
+    }
+    if (!contentResponse.ok) {
+      const err = await contentResponse.json().catch(() => ({}));
+      throw { status: contentResponse.status, message: err?.error?.message || "Could not read Google Drive file content." };
+    }
+    const { text, truncated } = await readDriveBoundedText(contentResponse, DRIVE_MAX_PREVIEW_BYTES);
+    return json({
+      id: meta.id,
+      name: meta.name,
+      mimeType,
+      size: meta.size ? Number(meta.size) : null,
+      modifiedTime: meta.modifiedTime || null,
+      webViewLink: meta.webViewLink || null,
+      previewable: true,
+      text,
+      truncated
+    });
+  } catch (error) {
+    return json({ error: error.message || "Could not read Google Drive file." }, error.status || 502);
+  }
+}
+
+async function googleDriveCreateFile(request, env) {
+  try {
+    await requireConnectorPermission(request, env, "google_drive", "write");
+    const { record, uidHash } = await googleDriveRecord(request, env);
+    const body = await request.json().catch(() => null);
+    const name = typeof body?.name === "string" ? body.name.trim().slice(0, 200) : "";
+    const content = typeof body?.content === "string" ? body.content : "";
+    const mimeType = typeof body?.mimeType === "string" && body.mimeType.trim() ? body.mimeType.trim() : "text/plain";
+    if (!name) throw { status: 400, message: "A file name is required." };
+    if (!isDriveTextMime(mimeType)) throw { status: 400, message: "Only text-based files can be created here." };
+    if (new TextEncoder().encode(content).byteLength > DRIVE_MAX_CREATE_BYTES) {
+      throw { status: 400, message: "File content exceeds the 1 MB limit." };
+    }
+    const boundary = "molysai_" + crypto.randomUUID().replace(/-/g, "");
+    const metadata = JSON.stringify({ name, mimeType });
+    const multipartBody =
+      `--${boundary}\r\n` +
+      `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+      `${metadata}\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Type: ${mimeType}; charset=UTF-8\r\n\r\n` +
+      `${content}\r\n` +
+      `--${boundary}--`;
+    const response = await googleDriveFetch(
+      record,
+      "/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,modifiedTime,webViewLink",
+      {
+        method: "POST",
+        headers: { "Content-Type": `multipart/related; boundary=${boundary}`, "Accept": "application/json" },
+        body: multipartBody
+      }
+    );
+    const file = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw { status: response.status, message: file?.error?.message || "Could not create Google Drive file." };
+    }
+    await recordPersonalActivity(env, uidHash, "file_created", "google_drive");
+    return json({
+      file: {
+        id: file.id,
+        name: file.name,
+        mimeType: file.mimeType || mimeType,
+        size: file.size ? Number(file.size) : null,
+        modifiedTime: file.modifiedTime || null,
+        webViewLink: file.webViewLink || null
+      }
+    }, 201);
+  } catch (error) {
+    return json({ error: error.message || "Could not create Google Drive file." }, error.status || 502);
+  }
+}
+
+async function googleDriveDeleteFile(request, env, fileId) {
+  try {
+    await requireConnectorPermission(request, env, "google_drive", "delete");
+    if (!DRIVE_ID_PATTERN.test(fileId)) {
+      throw { status: 400, message: "Invalid Google Drive file ID." };
+    }
+    const { record, uidHash } = await googleDriveRecord(request, env);
+    const response = await googleDriveFetch(record, `/drive/v3/files/${encodeURIComponent(fileId)}`, {
+      method: "DELETE"
+    });
+    if (!response.ok && response.status !== 204) {
+      const err = await response.json().catch(() => ({}));
+      throw { status: response.status, message: err?.error?.message || "Could not delete Google Drive file." };
+    }
+    await recordPersonalActivity(env, uidHash, "file_deleted", "google_drive");
+    return json({ deleted: true, id: fileId });
+  } catch (error) {
+    return json({ error: error.message || "Could not delete Google Drive file." }, error.status || 502);
+  }
+}
+
 // Personal Connect: provider catalogue, per-user grants and append-only activity trail.
 // Provider OAuth credentials are configured as Worker secrets; never shipped in the APK.
 const PERSONAL_CONNECTORS = [
@@ -819,6 +1105,13 @@ export default {
     if (url.pathname === "/connect/google-drive/callback" && request.method === "GET") return googleDriveCallback(request, env);
     if (url.pathname === "/connect/google-drive/status" && request.method === "GET") return googleDriveStatus(request, env);
     if (url.pathname === "/connect/google-drive/disconnect" && request.method === "POST") return googleDriveDisconnect(request, env);
+    if (url.pathname === "/google-drive/files" && request.method === "GET") return googleDriveListFiles(request, env, url);
+    if (url.pathname === "/google-drive/files" && request.method === "POST") return googleDriveCreateFile(request, env);
+    if (url.pathname.startsWith("/google-drive/files/")) {
+      const driveFileId = decodeURIComponent(url.pathname.slice("/google-drive/files/".length));
+      if (request.method === "GET") return googleDriveReadFile(request, env, driveFileId);
+      if (request.method === "DELETE") return googleDriveDeleteFile(request, env, driveFileId);
+    }
     if (url.pathname === "/connect/github/callback" && request.method === "GET") return githubCallback(request, env);
     if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
     if (url.pathname === "/connect/github/disconnect" && request.method === "POST") return githubDisconnect(request, env);

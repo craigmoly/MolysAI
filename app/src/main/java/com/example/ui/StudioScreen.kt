@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
@@ -91,6 +92,7 @@ import com.example.connectors.GitHubConnectorRepository
 import com.example.connectors.GoogleDriveConnectorRepository
 import com.example.connectors.PersonalConnectRepository
 import com.example.voice.VoiceController
+import com.example.ui.components.ApprovedFolderDialog
 import com.example.ui.components.ConnectorsDialog
 import com.example.ui.components.ComposerBar
 import com.example.ui.components.DataUrlOrRemoteImage
@@ -104,6 +106,7 @@ import com.example.ui.components.ThinkingBox
 import com.example.ui.components.BROWSER_HOME_URL
 import com.example.ui.components.BrowserDialog
 import com.example.ui.components.GitHubRepoDialog
+import com.example.ui.components.GoogleDriveDialog
 import com.example.ui.components.LocalOpenBrowser
 import com.example.ui.components.LocalOpenYouTube
 import com.example.ui.components.YOUTUBE_HOME_URL
@@ -132,12 +135,17 @@ fun StudioScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     var connectorsOpen by remember { mutableStateOf(false) }
     var githubBrowserOpen by remember { mutableStateOf(false) }
+    var driveBrowserOpen by remember { mutableStateOf(false) }
+    var localFolderOpen by remember { mutableStateOf(false) }
     var youtubeUrl by remember { mutableStateOf<String?>(null) }
     var browserUrl by remember { mutableStateOf<String?>(null) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
     var googleDriveConnected by remember { mutableStateOf(false) }
     var githubReadEnabled by remember { mutableStateOf(true) }
     var githubWriteEnabled by remember { mutableStateOf(false) }
+    var driveReadEnabled by remember { mutableStateOf(true) }
+    var driveWriteEnabled by remember { mutableStateOf(false) }
+    var driveDeleteEnabled by remember { mutableStateOf(false) }
     var webReadEnabled by remember { mutableStateOf(true) }
     var webSearchEnabled by remember { mutableStateOf(true) }
     var connectorBusy by remember { mutableStateOf(false) }
@@ -161,10 +169,15 @@ fun StudioScreen(
                 val status = githubRepository.status()
                 githubLogin = if (status.connected) status.login ?: "GitHub account" else null
                 googleDriveConnected = googleDriveRepository.status().connected
-                val githubGrants = personalConnectRepository.catalog().firstOrNull { it.id == "github" }?.permissions
+                val catalog = personalConnectRepository.catalog()
+                val githubGrants = catalog.firstOrNull { it.id == "github" }?.permissions
                 githubReadEnabled = githubGrants?.read ?: true
                 githubWriteEnabled = githubGrants?.write ?: false
-                val webGrants = personalConnectRepository.catalog().firstOrNull { it.id == "web" }?.permissions
+                val driveGrants = catalog.firstOrNull { it.id == "google_drive" }?.permissions
+                driveReadEnabled = driveGrants?.read ?: true
+                driveWriteEnabled = driveGrants?.write ?: false
+                driveDeleteEnabled = driveGrants?.delete ?: false
+                val webGrants = catalog.firstOrNull { it.id == "web" }?.permissions
                 webReadEnabled = webGrants?.read ?: true
                 webSearchEnabled = webGrants?.search ?: true
                 connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(emptyList())
@@ -306,6 +319,7 @@ fun StudioScreen(
                     onOpenDrawer = {},
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
+                    onOpenLocalFolder = { localFolderOpen = true },
                     onOpenConnectors = { connectorsOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
@@ -407,6 +421,7 @@ fun StudioScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
+                    onOpenLocalFolder = { localFolderOpen = true },
                     onOpenConnectors = { connectorsOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
@@ -562,6 +577,7 @@ fun StudioScreen(
                         personalConnectRepository.updatePermissions("github", ConnectorPermissions(read = enabled, write = githubWriteEnabled))
                         githubReadEnabled = enabled
                         connectorNotice = "GitHub read permission updated."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
                     } catch (error: Exception) { connectorNotice = error.message ?: "Could not update GitHub permissions." }
                     finally { connectorBusy = false }
                 }
@@ -573,6 +589,7 @@ fun StudioScreen(
                         personalConnectRepository.updatePermissions("github", ConnectorPermissions(read = githubReadEnabled, write = enabled))
                         githubWriteEnabled = enabled
                         connectorNotice = if (enabled) "GitHub writes enabled. MolysAI will still ask before changes." else "GitHub writes disabled."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
                     } catch (error: Exception) { connectorNotice = error.message ?: "Could not update GitHub permissions." }
                     finally { connectorBusy = false }
                 }
@@ -586,6 +603,7 @@ fun StudioScreen(
                         personalConnectRepository.updatePermissions("web", ConnectorPermissions(read = enabled, search = webSearchEnabled))
                         webReadEnabled = enabled
                         connectorNotice = if (enabled) "Public webpage reading enabled." else "Public webpage reading disabled."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
                     } catch (error: Exception) { connectorNotice = error.message ?: "Could not update Public Web permissions." }
                     finally { connectorBusy = false }
                 }
@@ -597,6 +615,7 @@ fun StudioScreen(
                         personalConnectRepository.updatePermissions("web", ConnectorPermissions(read = webReadEnabled, search = enabled))
                         webSearchEnabled = enabled
                         connectorNotice = if (enabled) "Public web search enabled." else "Public web search disabled."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
                     } catch (error: Exception) { connectorNotice = error.message ?: "Could not update Public Web permissions." }
                     finally { connectorBusy = false }
                 }
@@ -646,15 +665,106 @@ fun StudioScreen(
                     }
                 }
             },
+            driveReadEnabled = driveReadEnabled,
+            driveWriteEnabled = driveWriteEnabled,
+            driveDeleteEnabled = driveDeleteEnabled,
+            onDriveReadChange = { enabled ->
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions(
+                            "google_drive",
+                            ConnectorPermissions(read = enabled, write = driveWriteEnabled, delete = driveDeleteEnabled)
+                        )
+                        driveReadEnabled = enabled
+                        connectorNotice = "Google Drive read permission updated."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not update Google Drive permissions."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
+            onDriveChangesToggle = { enabled ->
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions(
+                            "google_drive",
+                            ConnectorPermissions(read = driveReadEnabled, write = enabled, delete = enabled)
+                        )
+                        driveWriteEnabled = enabled
+                        driveDeleteEnabled = enabled
+                        connectorNotice = if (enabled) "Google Drive changes enabled. Each change still asks first." else "Google Drive changes disabled."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not update Google Drive permissions."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
             onBrowseGitHubRepos = {
                 connectorsOpen = false
                 githubBrowserOpen = true
+            },
+            onBrowseGoogleDriveFiles = {
+                connectorsOpen = false
+                driveBrowserOpen = true
             },
             onOpenBrowser = {
                 connectorsOpen = false
                 browserUrl = BROWSER_HOME_URL
             },
+            onOpenLocalFolder = {
+                connectorsOpen = false
+                localFolderOpen = true
+            },
             activity = connectorActivity
+        )
+    }
+
+    if (driveBrowserOpen) {
+        GoogleDriveDialog(
+            repository = googleDriveRepository,
+            canRead = driveReadEnabled,
+            canWrite = driveWriteEnabled,
+            canDelete = driveDeleteEnabled,
+            onEnableChanges = {
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions(
+                            "google_drive",
+                            ConnectorPermissions(read = driveReadEnabled, write = true, delete = true)
+                        )
+                        driveWriteEnabled = true
+                        driveDeleteEnabled = true
+                        connectorNotice = "Google Drive changes enabled. Each change still asks first."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not update Google Drive permissions."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
+            onAskAiAboutFile = { fileName, content ->
+                driveBrowserOpen = false
+                viewModel.askAboutSnippet("Google Drive/$fileName", content)
+            },
+            onDismiss = { driveBrowserOpen = false }
+        )
+    }
+
+    if (localFolderOpen) {
+        ApprovedFolderDialog(
+            onAskAiAboutFile = { fileName, content ->
+                localFolderOpen = false
+                viewModel.askAboutSnippet(fileName, content)
+            },
+            onDismiss = { localFolderOpen = false }
         )
     }
 
@@ -681,6 +791,10 @@ fun StudioScreen(
                         connectorBusy = false
                     }
                 }
+            },
+            onAskAiAboutFile = { repoFullName, path, content ->
+                githubBrowserOpen = false
+                viewModel.askAboutSnippet("$repoFullName/$path", content)
             },
             onDismiss = { githubBrowserOpen = false }
         )
@@ -775,6 +889,7 @@ private fun StudioMainPane(
     onOpenDrawer: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenYouTube: () -> Unit,
+    onOpenLocalFolder: () -> Unit,
     onOpenConnectors: () -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
@@ -893,6 +1008,17 @@ private fun StudioMainPane(
                                     onOpenYouTube()
                                 },
                                 modifier = Modifier.testTag("tools_youtube_item")
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tools_local_folder), color = palette.foreground) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = palette.muted)
+                                },
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    onOpenLocalFolder()
+                                },
+                                modifier = Modifier.testTag("tools_local_folder_item")
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.tools_connectors), color = palette.foreground) },

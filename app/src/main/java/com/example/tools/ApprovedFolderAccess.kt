@@ -2,10 +2,8 @@ package com.example.tools
 
 import android.content.ContentResolver
 import android.content.Intent
-import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -32,9 +30,11 @@ class ApprovedFolderAccess(
         )
     }
 
-    fun listChildren(treeUri: Uri): List<ApprovedDocument> {
-        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+    fun listChildren(
+        treeUri: Uri,
+        parentDocumentId: String = DocumentsContract.getTreeDocumentId(treeUri)
+    ): List<ApprovedDocument> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -53,13 +53,16 @@ class ApprovedFolderAccess(
                 results += ApprovedDocument(
                     documentId = cursor.getString(idColumn),
                     name = cursor.getString(nameColumn) ?: "Untitled",
-                    mimeType = cursor.getString(mimeColumn),
+                    mimeType = cursor.getString(mimeColumn).orEmpty(),
                     sizeBytes = sizeColumn.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong),
                     lastModifiedMillis = modifiedColumn.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
                 )
             }
         }
-        return results
+        return results.sortedWith(
+            compareByDescending<ApprovedDocument> { it.isDirectory }
+                .thenBy { it.name.lowercase() }
+        )
     }
 
     fun openForRead(treeUri: Uri, documentId: String): InputStream? {
@@ -99,4 +102,7 @@ data class ApprovedDocument(
     val mimeType: String,
     val sizeBytes: Long?,
     val lastModifiedMillis: Long?
-)
+) {
+    val isDirectory: Boolean
+        get() = mimeType == DocumentsContract.Document.MIME_TYPE_DIR
+}

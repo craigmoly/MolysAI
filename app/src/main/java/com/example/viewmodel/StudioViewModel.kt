@@ -966,6 +966,27 @@ class StudioViewModel(
         }
     }
 
+    fun askAboutSnippet(sourceLabel: String, content: String) {
+        val cleanLabel = sourceLabel.trim().ifBlank { "file" }
+        val maxChars = 12_000
+        val truncated = content.length > maxChars
+        val snippet = if (truncated) content.take(maxChars) + "\n… [truncated]" else content
+        val prompt = buildString {
+            append("Please review and explain `$cleanLabel`:\n\n")
+            append("```\n")
+            append(snippet)
+            append("\n```")
+        }
+        draftFlow.update {
+            it.copy(
+                mode = ChatMode.ASK,
+                draft = prompt,
+                draftRevision = it.draftRevision + 1,
+                error = null
+            )
+        }
+    }
+
     fun clearAllConversations() {
         val state = uiState.value
         if (!state.confirmClear) {

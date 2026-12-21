@@ -22,6 +22,7 @@ class SettingsRepository(private val context: Context) {
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val RESPONSE_SPEED = stringPreferencesKey("response_speed")
         val LIVE_WEB_ENABLED = booleanPreferencesKey("live_web_enabled")
+        val APPROVED_FOLDER_URI = stringPreferencesKey("approved_folder_uri")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -47,6 +48,10 @@ class SettingsRepository(private val context: Context) {
 
     val liveWebEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.LIVE_WEB_ENABLED] ?: false
+    }
+
+    val approvedFolderUri: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.APPROVED_FOLDER_URI]?.takeIf { it.isNotBlank() }
     }
 
     suspend fun updateSpeakReplies(enabled: Boolean) {
@@ -76,6 +81,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateLiveWebEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.LIVE_WEB_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setApprovedFolderUri(uri: String?) {
+        context.dataStore.edit { prefs ->
+            if (uri.isNullOrBlank()) {
+                prefs.remove(Keys.APPROVED_FOLDER_URI)
+            } else {
+                prefs[Keys.APPROVED_FOLDER_URI] = uri
+            }
         }
     }
 
