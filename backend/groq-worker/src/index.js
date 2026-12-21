@@ -196,9 +196,30 @@ async function githubDisconnect(request, env) {
   try { claims = await firebaseClaims(request, env); }
   catch (error) { return json({ error: error.message }, 401); }
   const uidHash = await uidHashFor(claims.sub);
+  let providerRevoked = false;
+  const stored = env.RATE_LIMITS ? await env.RATE_LIMITS.get("gh:token:" + uidHash) : null;
+  if (stored && env.GITHUB_TOKEN_ENCRYPTION_KEY && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
+    try {
+      const record = await decryptGithubRecord(stored, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+      const basic = btoa(env.GITHUB_CLIENT_ID + ":" + env.GITHUB_CLIENT_SECRET);
+      const response = await fetch("https://api.github.com/applications/" +
+        encodeURIComponent(env.GITHUB_CLIENT_ID) + "/grant", {
+        method: "DELETE",
+        headers: {
+          "Authorization": "Basic " + basic,
+          "Accept": "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "MolysAI-Connector"
+        },
+        body: JSON.stringify({ access_token: record.access_token })
+      });
+      providerRevoked = response.ok || response.status === 404;
+    } catch { /* Local removal still proceeds if provider revocation is unavailable. */ }
+  }
   if (env.RATE_LIMITS) await env.RATE_LIMITS.delete("gh:token:" + uidHash);
   await recordPersonalActivity(env, uidHash, "disconnected");
-  return json({ disconnected: true });
+  return json({ disconnected: true, provider_revoked: providerRevoked });
 }
 
 async function githubRecord(request, env) {
@@ -216,6 +237,24 @@ async function githubRecord(request, env) {
   } catch {
     await env.RATE_LIMITS.delete("gh:token:" + uidHash);
     throw { status: 401, message: "The GitHub connection has expired. Reconnect GitHub." };
+  }
+}
+
+async function requireConnectorPermission(request, env, connector, permission) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { throw { status: 401, message: error.message }; }
+  if (!env.RATE_LIMITS) throw { status: 503, message: "Connector permissions are not configured." };
+  const uidHash = await uidHashFor(claims.sub);
+  const saved = await env.RATE_LIMITS.get("pc:permissions:" + uidHash);
+  const all = saved ? JSON.parse(saved) : {};
+  const grants = all[connector] || {};
+  const defaults = { read: true, search: true, draft: true, write: false, send: false, delete: false };
+  const allowed = Object.prototype.hasOwnProperty.call(grants, permission)
+    ? grants[permission] === true
+    : defaults[permission] === true;
+  if (!allowed) {
+    throw { status: 403, message: "The " + permission + " permission for " + connector + " is disabled. Enable it in Personal Connect first." };
   }
 }
 
@@ -241,6 +280,7 @@ async function githubApi(record, path, options = {}) {
 
 async function githubRepositories(request, env) {
   try {
+    await requireConnectorPermission(request, env, "github", "read");
     const record = await githubRecord(request, env);
     const data = await githubApi(record, "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member");
     return json({ repositories: data.map(repo => ({
@@ -257,6 +297,7 @@ async function githubRepositories(request, env) {
 
 async function githubReadContent(request, env, url) {
   try {
+    await requireConnectorPermission(request, env, "github", "read");
     const record = await githubRecord(request, env);
     const owner = url.pathname.split("/")[3];
     const repo = url.pathname.split("/")[4];
@@ -293,6 +334,7 @@ async function githubJsonBody(request) {
 
 async function githubWriteFile(request, env) {
   try {
+    await requireConnectorPermission(request, env, "github", "write");
     const record = await githubRecord(request, env);
     const body = await githubJsonBody(request);
     const owner = String(body.owner || "").trim();
@@ -328,6 +370,7 @@ async function githubWriteFile(request, env) {
 
 async function githubCreateBranch(request, env) {
   try {
+    await requireConnectorPermission(request, env, "github", "write");
     const record = await githubRecord(request, env);
     const body = await githubJsonBody(request);
     const owner = String(body.owner || "").trim();
@@ -350,6 +393,7 @@ async function githubCreateBranch(request, env) {
 
 async function githubCreatePull(request, env) {
   try {
+    await requireConnectorPermission(request, env, "github", "write");
     const record = await githubRecord(request, env);
     const body = await githubJsonBody(request);
     const owner = String(body.owner || "").trim();
@@ -466,9 +510,23 @@ async function googleDriveDisconnect(request, env) {
   try { claims = await firebaseClaims(request, env); }
   catch (error) { return json({ error: error.message }, 401); }
   const uidHash = await uidHashFor(claims.sub);
+  let providerRevoked = false;
+  const stored = env.RATE_LIMITS ? await env.RATE_LIMITS.get("gd:token:" + uidHash) : null;
+  if (stored && env.GITHUB_TOKEN_ENCRYPTION_KEY) {
+    try {
+      const record = await decryptGithubRecord(stored, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+      const token = record.refresh_token || record.access_token;
+      const response = await fetch("https://oauth2.googleapis.com/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token })
+      });
+      providerRevoked = response.ok;
+    } catch { /* Local removal still proceeds if provider revocation is unavailable. */ }
+  }
   if (env.RATE_LIMITS) await env.RATE_LIMITS.delete("gd:token:" + uidHash);
   await recordPersonalActivity(env, uidHash, "disconnected", "google_drive");
-  return json({ disconnected: true });
+  return json({ disconnected: true, provider_revoked: providerRevoked });
 }
 
 // Personal Connect: provider catalogue, per-user grants and append-only activity trail.
