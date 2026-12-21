@@ -124,7 +124,7 @@ private fun loadBrowserBookmarks(context: android.content.Context): List<String>
 
 private fun saveBrowserBookmarks(context: android.content.Context, urls: List<String>) {
     val json = JSONArray()
-    urls.distinct().filter(::isSafeWebUrl).take(100).forEach(json::put)
+    urls.distinct().filter(::isSafeWebUrl).take(100).forEach { url -> json.put(url) }
     context.getSharedPreferences(BROWSER_BOOKMARKS_PREFS, android.content.Context.MODE_PRIVATE)
         .edit().putString(BROWSER_BOOKMARKS_KEY, json.toString()).apply()
 }
