@@ -36,12 +36,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -108,8 +106,6 @@ import com.example.ui.components.BrowserDialog
 import com.example.ui.components.GitHubRepoDialog
 import com.example.ui.components.LocalOpenBrowser
 import com.example.ui.components.LocalOpenYouTube
-import com.example.ui.components.TerminalDialog
-import com.example.ui.components.TextEditorDialog
 import com.example.ui.components.YOUTUBE_HOME_URL
 import com.example.ui.components.YouTubeDialog
 import com.example.ui.theme.LocalMolysPalette
@@ -138,9 +134,6 @@ fun StudioScreen(
     var githubBrowserOpen by remember { mutableStateOf(false) }
     var youtubeUrl by remember { mutableStateOf<String?>(null) }
     var browserUrl by remember { mutableStateOf<String?>(null) }
-    var editorOpen by remember { mutableStateOf(false) }
-    var editorInitialFile by remember { mutableStateOf<String?>(null) }
-    var terminalOpen by remember { mutableStateOf(false) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
     var googleDriveConnected by remember { mutableStateOf(false) }
     var githubReadEnabled by remember { mutableStateOf(true) }
@@ -314,11 +307,6 @@ fun StudioScreen(
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
                     onOpenConnectors = { connectorsOpen = true },
-                    onOpenEditor = {
-                        editorInitialFile = null
-                        editorOpen = true
-                    },
-                    onOpenTerminal = { terminalOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
@@ -420,11 +408,6 @@ fun StudioScreen(
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
                     onOpenConnectors = { connectorsOpen = true },
-                    onOpenEditor = {
-                        editorInitialFile = null
-                        editorOpen = true
-                    },
-                    onOpenTerminal = { terminalOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
@@ -495,35 +478,6 @@ fun StudioScreen(
                 viewModel.askAboutUrl(url)
             },
             onDismiss = { browserUrl = null }
-        )
-    }
-
-    if (editorOpen) {
-        TextEditorDialog(
-            initialFilePath = editorInitialFile,
-            onOpenTerminal = {
-                editorOpen = false
-                terminalOpen = true
-            },
-            onDismiss = {
-                editorOpen = false
-                editorInitialFile = null
-            }
-        )
-    }
-
-    if (terminalOpen) {
-        TerminalDialog(
-            onOpenEditor = { path ->
-                terminalOpen = false
-                editorInitialFile = path
-                editorOpen = true
-            },
-            onOpenBrowser = { url ->
-                terminalOpen = false
-                browserUrl = url
-            },
-            onDismiss = { terminalOpen = false }
         )
     }
 
@@ -822,8 +776,6 @@ private fun StudioMainPane(
     onOpenBrowser: () -> Unit,
     onOpenYouTube: () -> Unit,
     onOpenConnectors: () -> Unit,
-    onOpenEditor: () -> Unit,
-    onOpenTerminal: () -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
     onModeChange: (ChatMode) -> Unit,
@@ -952,28 +904,6 @@ private fun StudioMainPane(
                                     onOpenConnectors()
                                 },
                                 modifier = Modifier.testTag("tools_connectors_item")
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.tools_editor), color = palette.foreground) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.EditNote, contentDescription = null, tint = palette.muted)
-                                },
-                                onClick = {
-                                    toolsMenuOpen = false
-                                    onOpenEditor()
-                                },
-                                modifier = Modifier.testTag("tools_editor_item")
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.tools_terminal), color = palette.foreground) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Terminal, contentDescription = null, tint = palette.muted)
-                                },
-                                onClick = {
-                                    toolsMenuOpen = false
-                                    onOpenTerminal()
-                                },
-                                modifier = Modifier.testTag("tools_terminal_item")
                             )
                         }
                     }
