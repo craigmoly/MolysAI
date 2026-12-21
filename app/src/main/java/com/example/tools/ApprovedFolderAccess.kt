@@ -18,9 +18,17 @@ class ApprovedFolderAccess(
     private val resolver: ContentResolver
 ) {
     fun rememberGrant(treeUri: Uri, resultFlags: Int) {
-        val takeFlags = resultFlags and
+        val requestedFlags = resultFlags and
             (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        resolver.takePersistableUriPermission(treeUri, takeFlags)
+        if (requestedFlags != 0) {
+            try {
+                resolver.takePersistableUriPermission(treeUri, requestedFlags)
+                return
+            } catch (_: SecurityException) {
+                // Fall back to read-only below if write persistence was denied by provider.
+            }
+        }
+        resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     fun releaseGrant(treeUri: Uri) {

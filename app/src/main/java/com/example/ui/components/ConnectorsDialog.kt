@@ -94,6 +94,21 @@ fun ConnectorsDialog(
                 "Personal Connect lets you choose which services MolysAI can access. Provider tokens stay on the secure service, and external changes require your confirmation.",
                 style = MaterialTheme.typography.bodyMedium, color = palette.muted
             )
+            if (!notice.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = notice,
+                    color = palette.foreground,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.accent.copy(alpha = 0.14f))
+                        .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("connectors_notice_banner")
+                )
+            }
             Spacer(Modifier.height(16.dp))
             ConnectorService(
                 title = "GitHub",
@@ -367,10 +382,6 @@ fun ConnectorsDialog(
                     )
                     Spacer(Modifier.height(2.dp))
                 }
-            }
-            if (notice != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(notice, color = palette.muted, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(14.dp))
             OutlinedButton(

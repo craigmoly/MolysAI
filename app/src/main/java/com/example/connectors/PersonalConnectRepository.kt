@@ -5,9 +5,12 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
@@ -39,11 +42,20 @@ data class ConnectorActivity(
 
 /**
  * Client for the Personal Connect control plane.
+ * Uses OkHttp so HTTP PATCH requests work reliably on all Android versions.
  * Provider access tokens are deliberately never returned to or stored by Android.
  */
 class PersonalConnectRepository {
     private val baseUrl: String
         get() = BuildConfig.MOLYSAI_API_BASE_URL.trim().trimEnd('/')
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private suspend fun firebaseIdToken(): String {
         val user = Firebase.auth.currentUser
@@ -63,29 +75,28 @@ class PersonalConnectRepository {
     private suspend fun request(path: String, method: String = "GET", payload: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
             if (baseUrl.isBlank()) throw IllegalStateException("The MolysAI secure service is not configured.")
-            val connection = URL("$baseUrl$path").openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = method
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 20_000
-                connection.setRequestProperty("Authorization", "Bearer ${firebaseIdToken()}")
-                connection.setRequestProperty("Accept", "application/json")
-                if (payload != null) {
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299) {
+            val token = firebaseIdToken()
+            val body = if (method == "GET" || method == "HEAD") {
+                null
+            } else {
+                (payload?.toString() ?: "{}").toRequestBody(jsonMediaType)
+            }
+            val request = Request.Builder()
+                .url("$baseUrl$path")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .method(method, body)
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
                     val message = runCatching { JSONObject(raw).optString("error") }.getOrNull()
-                    throw IllegalStateException(message?.takeIf(String::isNotBlank)
-                        ?: "Personal Connect request failed (HTTP $status).")
+                    throw IllegalStateException(
+                        message?.takeIf(String::isNotBlank)
+                            ?: "Personal Connect request failed (HTTP ${response.code})."
+                    )
                 }
-                JSONObject(raw)
-            } finally {
-                connection.disconnect()
+                if (raw.isBlank()) JSONObject() else JSONObject(raw)
             }
         }
 

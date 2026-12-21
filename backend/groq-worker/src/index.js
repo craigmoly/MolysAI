@@ -552,7 +552,11 @@ async function googleDriveRecord(request, env) {
     throw { status: 401, message: "The Google Drive connection expired. Reconnect Google Drive." };
   }
   // Refresh access token if it expires within the next 60 seconds.
-  if (record.expires_at && Date.now() >= record.expires_at - 60_000 && record.refresh_token) {
+  if (record.expires_at && Date.now() >= record.expires_at - 60_000) {
+    if (!record.refresh_token) {
+      await env.RATE_LIMITS.delete(key);
+      throw { status: 401, message: "Google Drive access expired. Disconnect and reconnect Google Drive." };
+    }
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw { status: 503, message: "Google Drive refresh is not configured on the secure service." };
     }
@@ -1108,7 +1112,13 @@ export default {
     if (url.pathname === "/google-drive/files" && request.method === "GET") return googleDriveListFiles(request, env, url);
     if (url.pathname === "/google-drive/files" && request.method === "POST") return googleDriveCreateFile(request, env);
     if (url.pathname.startsWith("/google-drive/files/")) {
-      const driveFileId = decodeURIComponent(url.pathname.slice("/google-drive/files/".length));
+      let driveFileId = "";
+      try {
+        driveFileId = decodeURIComponent(url.pathname.slice("/google-drive/files/".length));
+      } catch {
+        return json({ error: "Invalid Google Drive file ID." }, 400);
+      }
+      if (!driveFileId) return json({ error: "Google Drive file ID is required." }, 400);
       if (request.method === "GET") return googleDriveReadFile(request, env, driveFileId);
       if (request.method === "DELETE") return googleDriveDeleteFile(request, env, driveFileId);
     }

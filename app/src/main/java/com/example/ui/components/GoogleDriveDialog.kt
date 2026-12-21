@@ -88,7 +88,7 @@ fun GoogleDriveDialog(
     canRead: Boolean,
     canWrite: Boolean,
     canDelete: Boolean,
-    onEnableChanges: (() -> Unit)? = null,
+    onEnableChanges: (suspend () -> Unit)? = null,
     onAskAiAboutFile: ((fileName: String, content: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -575,7 +575,20 @@ fun GoogleDriveDialog(
                 Button(
                     onClick = {
                         confirmEnableChanges = false
-                        onEnableChanges?.invoke()
+                        val action = onEnableChanges ?: return@Button
+                        scope.launch {
+                            busy = true
+                            errorMessage = null
+                            statusMessage = null
+                            try {
+                                action()
+                                statusMessage = "Google Drive changes enabled. Each change still asks first."
+                            } catch (e: Exception) {
+                                errorMessage = e.message ?: "Could not enable Google Drive changes."
+                            } finally {
+                                busy = false
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,

@@ -6,6 +6,7 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -93,8 +94,10 @@ class GitHubConnectorRepository {
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
+                    val serverError = runCatching { JSONObject(body).optString("error") }.getOrNull()
+                        ?.takeIf(String::isNotBlank)
                     throw IllegalStateException(
-                        when (status) {
+                        serverError ?: when (status) {
                             401, 403 -> "Your sign-in could not be verified. Please sign in again."
                             503 -> "GitHub is not fully configured on the secure service yet."
                             else -> "GitHub connection request failed (HTTP $status)."
@@ -109,15 +112,15 @@ class GitHubConnectorRepository {
 
     suspend fun start(): String {
         val response = Json.parseToJsonElement(request("/connect/github/start")).jsonObject
-        return response["authorization_url"]?.jsonPrimitive?.content
+        return response["authorization_url"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("The secure service did not return a GitHub sign-in link.")
     }
 
     suspend fun status(): GitHubConnectionStatus {
         val response = Json.parseToJsonElement(request("/connect/github/status")).jsonObject
         return GitHubConnectionStatus(
-            connected = response["connected"]?.jsonPrimitive?.content == "true",
-            login = response["login"]?.jsonPrimitive?.content
+            connected = response["connected"]?.jsonPrimitive?.booleanOrNull == true,
+            login = response["login"]?.jsonPrimitive?.contentOrNull
         )
     }
 
@@ -127,14 +130,15 @@ class GitHubConnectorRepository {
 
     suspend fun repositories(): List<GitHubRepository> {
         val response = Json.parseToJsonElement(request("/github/repos")).jsonObject
-        return response["repositories"]?.jsonArray?.map { element ->
+        return response["repositories"]?.jsonArray?.mapNotNull { element ->
             val repo = element.jsonObject
+            val fullName = repo["full_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             GitHubRepository(
-                owner = repo["owner"]?.jsonPrimitive?.content.orEmpty(),
-                name = repo["name"]?.jsonPrimitive?.content.orEmpty(),
-                fullName = repo["full_name"]?.jsonPrimitive?.content.orEmpty(),
-                defaultBranch = repo["default_branch"]?.jsonPrimitive?.content.orEmpty(),
-                private = repo["private"]?.jsonPrimitive?.content == "true"
+                owner = repo["owner"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                name = repo["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                fullName = fullName,
+                defaultBranch = repo["default_branch"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                private = repo["private"]?.jsonPrimitive?.booleanOrNull == true
             )
         }.orEmpty().filter { it.fullName.isNotBlank() }
     }

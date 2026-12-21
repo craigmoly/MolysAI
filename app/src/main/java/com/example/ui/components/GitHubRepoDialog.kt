@@ -120,7 +120,7 @@ fun GitHubRepoDialog(
     repository: GitHubConnectorRepository,
     canRead: Boolean,
     canWrite: Boolean,
-    onEnableWrite: (() -> Unit)? = null,
+    onEnableWrite: (suspend () -> Unit)? = null,
     onAskAiAboutFile: ((repoFullName: String, path: String, content: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -899,7 +899,20 @@ fun GitHubRepoDialog(
                 Button(
                     onClick = {
                         confirmEnableWrite = false
-                        onEnableWrite?.invoke()
+                        val action = onEnableWrite ?: return@Button
+                        scope.launch {
+                            busy = true
+                            errorMessage = null
+                            statusMessage = null
+                            try {
+                                action()
+                                statusMessage = "GitHub changes enabled. Each change still asks first."
+                            } catch (e: Exception) {
+                                errorMessage = e.message ?: "Could not enable GitHub changes."
+                            } finally {
+                                busy = false
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,

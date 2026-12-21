@@ -165,27 +165,42 @@ fun StudioScreen(
         if (connectorsOpen) {
             connectorBusy = true
             connectorNotice = null
-            try {
-                val status = githubRepository.status()
-                githubLogin = if (status.connected) status.login ?: "GitHub account" else null
-                googleDriveConnected = googleDriveRepository.status().connected
-                val catalog = personalConnectRepository.catalog()
-                val githubGrants = catalog.firstOrNull { it.id == "github" }?.permissions
-                githubReadEnabled = githubGrants?.read ?: true
-                githubWriteEnabled = githubGrants?.write ?: false
-                val driveGrants = catalog.firstOrNull { it.id == "google_drive" }?.permissions
-                driveReadEnabled = driveGrants?.read ?: true
-                driveWriteEnabled = driveGrants?.write ?: false
-                driveDeleteEnabled = driveGrants?.delete ?: false
-                val webGrants = catalog.firstOrNull { it.id == "web" }?.permissions
-                webReadEnabled = webGrants?.read ?: true
-                webSearchEnabled = webGrants?.search ?: true
-                connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(emptyList())
-            } catch (error: Exception) {
-                connectorNotice = error.message ?: "Could not check GitHub connection."
-            } finally {
-                connectorBusy = false
+            val errors = mutableListOf<String>()
+            runCatching { githubRepository.status() }
+                .onSuccess { status ->
+                    githubLogin = if (status.connected) status.login ?: "GitHub account" else null
+                }
+                .onFailure { error ->
+                    errors += error.message ?: "Could not check GitHub connection."
+                }
+            runCatching { googleDriveRepository.status() }
+                .onSuccess { status ->
+                    googleDriveConnected = status.connected
+                }
+                .onFailure { error ->
+                    errors += error.message ?: "Could not check Google Drive connection."
+                }
+            runCatching { personalConnectRepository.catalog() }
+                .onSuccess { catalog ->
+                    val githubGrants = catalog.firstOrNull { it.id == "github" }?.permissions
+                    githubReadEnabled = githubGrants?.read ?: true
+                    githubWriteEnabled = githubGrants?.write ?: false
+                    val driveGrants = catalog.firstOrNull { it.id == "google_drive" }?.permissions
+                    driveReadEnabled = driveGrants?.read ?: true
+                    driveWriteEnabled = driveGrants?.write ?: false
+                    driveDeleteEnabled = driveGrants?.delete ?: false
+                    val webGrants = catalog.firstOrNull { it.id == "web" }?.permissions
+                    webReadEnabled = webGrants?.read ?: true
+                    webSearchEnabled = webGrants?.search ?: true
+                }
+                .onFailure { error ->
+                    errors += error.message ?: "Could not load connector permissions."
+                }
+            connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
+            if (errors.isNotEmpty()) {
+                connectorNotice = errors.distinct().joinToString(" ")
             }
+            connectorBusy = false
         }
     }
     var copiedMessageId by remember { mutableStateOf<String?>(null) }
@@ -732,23 +747,14 @@ fun StudioScreen(
             canWrite = driveWriteEnabled,
             canDelete = driveDeleteEnabled,
             onEnableChanges = {
-                scope.launch {
-                    connectorBusy = true
-                    try {
-                        personalConnectRepository.updatePermissions(
-                            "google_drive",
-                            ConnectorPermissions(read = driveReadEnabled, write = true, delete = true)
-                        )
-                        driveWriteEnabled = true
-                        driveDeleteEnabled = true
-                        connectorNotice = "Google Drive changes enabled. Each change still asks first."
-                        connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
-                    } catch (error: Exception) {
-                        connectorNotice = error.message ?: "Could not update Google Drive permissions."
-                    } finally {
-                        connectorBusy = false
-                    }
-                }
+                personalConnectRepository.updatePermissions(
+                    "google_drive",
+                    ConnectorPermissions(read = driveReadEnabled, write = true, delete = true)
+                )
+                driveWriteEnabled = true
+                driveDeleteEnabled = true
+                connectorNotice = "Google Drive changes enabled. Each change still asks first."
+                connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(connectorActivity)
             },
             onAskAiAboutFile = { fileName, content ->
                 driveBrowserOpen = false
@@ -774,23 +780,14 @@ fun StudioScreen(
             canRead = githubReadEnabled,
             canWrite = githubWriteEnabled,
             onEnableWrite = {
-                scope.launch {
-                    connectorBusy = true
-                    try {
-                        personalConnectRepository.updatePermissions(
-                            "github",
-                            ConnectorPermissions(read = githubReadEnabled, write = true)
-                        )
-                        githubWriteEnabled = true
-                        connectorNotice = "GitHub writes enabled. MolysAI will still ask before changes."
-                        connectorActivity = runCatching { personalConnectRepository.activity() }
-                            .getOrDefault(connectorActivity)
-                    } catch (error: Exception) {
-                        connectorNotice = error.message ?: "Could not update GitHub permissions."
-                    } finally {
-                        connectorBusy = false
-                    }
-                }
+                personalConnectRepository.updatePermissions(
+                    "github",
+                    ConnectorPermissions(read = githubReadEnabled, write = true)
+                )
+                githubWriteEnabled = true
+                connectorNotice = "GitHub writes enabled. MolysAI will still ask before changes."
+                connectorActivity = runCatching { personalConnectRepository.activity() }
+                    .getOrDefault(connectorActivity)
             },
             onAskAiAboutFile = { repoFullName, path, content ->
                 githubBrowserOpen = false
