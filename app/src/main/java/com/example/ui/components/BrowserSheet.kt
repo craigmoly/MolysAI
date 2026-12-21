@@ -39,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInNew
@@ -57,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +86,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.ui.theme.LocalMolysPalette
+import org.json.JSONArray
 
 const val BROWSER_HOME_URL = "https://www.google.com"
 
@@ -103,6 +107,27 @@ private val BROWSER_SHORTCUTS = listOf(
     BrowserShortcut(R.string.browser_shortcut_github, "https://github.com"),
     BrowserShortcut(R.string.browser_shortcut_reddit, "https://www.reddit.com")
 )
+
+
+private const val BROWSER_BOOKMARKS_PREFS = "molysai_browser_bookmarks"
+private const val BROWSER_BOOKMARKS_KEY = "urls"
+
+private fun loadBrowserBookmarks(context: android.content.Context): List<String> {
+    val raw = context.getSharedPreferences(BROWSER_BOOKMARKS_PREFS, android.content.Context.MODE_PRIVATE)
+        .getString(BROWSER_BOOKMARKS_KEY, null) ?: return emptyList()
+    return runCatching {
+        val json = JSONArray(raw)
+        (0 until json.length()).mapNotNull { json.optString(it).takeIf(String::isNotBlank) }
+            .filter(::isSafeWebUrl).distinct().take(100)
+    }.getOrDefault(emptyList())
+}
+
+private fun saveBrowserBookmarks(context: android.content.Context, urls: List<String>) {
+    val json = JSONArray()
+    urls.distinct().filter(::isSafeWebUrl).take(100).forEach(json::put)
+    context.getSharedPreferences(BROWSER_BOOKMARKS_PREFS, android.content.Context.MODE_PRIVATE)
+        .edit().putString(BROWSER_BOOKMARKS_KEY, json.toString()).apply()
+}
 
 private val DOMAIN_PATTERN = Regex("^[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+([/?#].*)?$")
 
@@ -181,9 +206,11 @@ fun BrowserDialog(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var searchEngine by remember { mutableStateOf(SearchEngine.GOOGLE) }
+    val bookmarks = remember(context) { mutableStateListOf<String>().apply { addAll(loadBrowserBookmarks(context)) } }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val safeInitial = remember(initialUrl) { resolveBrowserInput(initialUrl, SearchEngine.GOOGLE) }
     var currentUrl by remember { mutableStateOf(safeInitial) }
+    val currentPageBookmarked = currentUrl in bookmarks
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -324,6 +351,26 @@ fun BrowserDialog(
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
+                            IconButton(
+                                onClick = {
+                                    if (isSafeWebUrl(currentUrl)) {
+                                        if (currentUrl in bookmarks) bookmarks.remove(currentUrl)
+                                        else if (bookmarks.size < 100) bookmarks.add(0, currentUrl)
+                                        saveBrowserBookmarks(context, bookmarks)
+                                    }
+                                },
+                                enabled = isSafeWebUrl(currentUrl),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("browser_bookmark_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (currentPageBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                    contentDescription = if (currentPageBookmarked) "Remove bookmark" else "Save bookmark",
+                                    tint = if (currentPageBookmarked) palette.accent else palette.muted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     if (isSafeWebUrl(currentUrl)) {
@@ -543,6 +590,37 @@ fun BrowserDialog(
                                         Text(
                                             text = stringResource(shortcut.labelRes),
                                             style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (bookmarks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.card)
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Saved", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                                bookmarks.forEach { savedUrl ->
+                                    Surface(
+                                        color = palette.card2,
+                                        contentColor = palette.foreground,
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable { navigateTo(savedUrl) }
+                                    ) {
+                                        Text(
+                                            text = displayHostOf(savedUrl),
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
                                         )
                                     }
                                 }
