@@ -638,17 +638,55 @@ function isPublicWebUrl(value) {
   let url;
   try { url = new URL(value); } catch { return false; }
   if (url.protocol !== "https:" || url.username || url.password) return false;
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (!host || host === "localhost" || host.endsWith(".localhost") ||
+
+  // URL normalizes many unusual IPv4 forms (decimal, octal and hexadecimal)
+  // before hostname is read, so rejecting IP literals here also rejects those.
+  const host = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
+  if (!host || !host.includes(".") || host.length > 253) return false;
+  if (host === "localhost" || host.endsWith(".localhost") ||
       host.endsWith(".local") || host.endsWith(".internal") ||
-      host.endsWith(".test") || host.endsWith(".invalid")) return false;
-  // Reject IP literals entirely; web tools only need normal public hostnames.
+      host.endsWith(".test") || host.endsWith(".invalid") ||
+      host.endsWith(".example") || host.endsWith(".onion") ||
+      host.endsWith(".arpa")) return false;
   if (/^[0-9.]+$/.test(host) || host.includes(":")) return false;
+  if (!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) return false;
   return true;
 }
 
+async function readBoundedResponse(response) {
+  const lengthHeader = response.headers.get("Content-Length");
+  if (lengthHeader !== null) {
+    if (!/^\\d+$/.test(lengthHeader) || Number(lengthHeader) > WEB_MAX_PAGE_BYTES) {
+      try { await response.body?.cancel(); } catch {}
+      throw new Error("The webpage is too large or has an invalid size.");
+    }
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  let total = 0;
+  let output = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > WEB_MAX_PAGE_BYTES) {
+        try { await reader.cancel(); } catch {}
+        throw new Error("The webpage is too large to read.");
+      }
+      output += decoder.decode(value, { stream: true });
+    }
+    output += decoder.decode();
+    return output;
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
 async function fetchPublicWebPage(value, accept) {
-  let target = new URL(value);
+  let target;
+  try { target = new URL(value); } catch { throw new Error("Enter a valid public HTTPS webpage address."); }
   for (let hop = 0; hop < 4; hop++) {
     if (!isPublicWebUrl(target.toString())) throw new Error("Only public HTTPS websites are allowed.");
     const response = await fetch(target.toString(), {
@@ -662,20 +700,22 @@ async function fetchPublicWebPage(value, accept) {
     });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("Location");
+      try { await response.body?.cancel(); } catch {}
       if (!location) throw new Error("Website returned an invalid redirect.");
       target = new URL(location, target);
       continue;
     }
-    if (!response.ok) throw new Error("Website returned HTTP " + response.status + ".");
-    const length = Number(response.headers.get("Content-Length") || "0");
-    if (length > WEB_MAX_PAGE_BYTES) throw new Error("The webpage is too large to read.");
+    if (!response.ok) {
+      try { await response.body?.cancel(); } catch {}
+      throw new Error("Website returned HTTP " + response.status + ".");
+    }
     const type = (response.headers.get("Content-Type") || "").toLowerCase();
-    if (!/(text\/html|application\/xhtml\+xml|application\/json|text\/plain)/.test(type)) {
+    if (!/(text\\/html|application\\/xhtml\\+xml|application\\/json|text\\/plain)/.test(type)) {
+      try { await response.body?.cancel(); } catch {}
       throw new Error("This web tool supports public HTML, JSON and plain-text pages only.");
     }
-    const body = await response.arrayBuffer();
-    if (body.byteLength > WEB_MAX_PAGE_BYTES) throw new Error("The webpage is too large to read.");
-    return { response, target: target.toString(), text: new TextDecoder("utf-8", { fatal: false }).decode(body), type };
+    const text = await readBoundedResponse(response);
+    return { response, target: target.toString(), text, type };
   }
   throw new Error("The website redirected too many times.");
 }
