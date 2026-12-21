@@ -140,6 +140,8 @@ fun StudioScreen(
     var googleDriveConnected by remember { mutableStateOf(false) }
     var githubReadEnabled by remember { mutableStateOf(true) }
     var githubWriteEnabled by remember { mutableStateOf(false) }
+    var webReadEnabled by remember { mutableStateOf(true) }
+    var webSearchEnabled by remember { mutableStateOf(true) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
     val githubRepository = remember { GitHubConnectorRepository() }
@@ -157,6 +159,9 @@ fun StudioScreen(
                 val githubGrants = personalConnectRepository.catalog().firstOrNull { it.id == "github" }?.permissions
                 githubReadEnabled = githubGrants?.read ?: true
                 githubWriteEnabled = githubGrants?.write ?: false
+                val webGrants = personalConnectRepository.catalog().firstOrNull { it.id == "web" }?.permissions
+                webReadEnabled = webGrants?.read ?: true
+                webSearchEnabled = webGrants?.search ?: true
             } catch (error: Exception) {
                 connectorNotice = error.message ?: "Could not check GitHub connection."
             } finally {
@@ -593,6 +598,30 @@ fun StudioScreen(
                         githubWriteEnabled = enabled
                         connectorNotice = if (enabled) "GitHub writes enabled. MolysAI will still ask before changes." else "GitHub writes disabled."
                     } catch (error: Exception) { connectorNotice = error.message ?: "Could not update GitHub permissions." }
+                    finally { connectorBusy = false }
+                }
+            },
+            webReadEnabled = webReadEnabled,
+            webSearchEnabled = webSearchEnabled,
+            onWebReadChange = { enabled ->
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions("web", ConnectorPermissions(read = enabled, search = webSearchEnabled))
+                        webReadEnabled = enabled
+                        connectorNotice = if (enabled) "Public webpage reading enabled." else "Public webpage reading disabled."
+                    } catch (error: Exception) { connectorNotice = error.message ?: "Could not update Public Web permissions." }
+                    finally { connectorBusy = false }
+                }
+            },
+            onWebSearchChange = { enabled ->
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions("web", ConnectorPermissions(read = webReadEnabled, search = enabled))
+                        webSearchEnabled = enabled
+                        connectorNotice = if (enabled) "Public web search enabled." else "Public web search disabled."
+                    } catch (error: Exception) { connectorNotice = error.message ?: "Could not update Public Web permissions." }
                     finally { connectorBusy = false }
                 }
             },
