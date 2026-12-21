@@ -372,12 +372,111 @@ async function githubCreatePull(request, env) {
 }
 
 
+
+async function googleDriveStart(request, env) {
+  if (!env.GOOGLE_CLIENT_ID || !env.RATE_LIMITS) return json({ error: "Google Drive connector is not configured" }, 503);
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { return json({ error: error.message }, 401); }
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
+  const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+  const verifier = btoa(String.fromCharCode(...verifierBytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const challengeDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(challengeDigest))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const uidHash = await uidHashFor(claims.sub);
+  await env.RATE_LIMITS.put("gd:state:" + state, JSON.stringify({ uidHash, verifier }), { expirationTtl: 600 });
+  const callback = new URL("/connect/google-drive/callback", request.url).toString();
+  const authorize = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authorize.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);
+  authorize.searchParams.set("redirect_uri", callback);
+  authorize.searchParams.set("response_type", "code");
+  authorize.searchParams.set("scope", "https://www.googleapis.com/auth/drive.file");
+  authorize.searchParams.set("access_type", "offline");
+  authorize.searchParams.set("include_granted_scopes", "true");
+  authorize.searchParams.set("prompt", "consent");
+  authorize.searchParams.set("state", state);
+  authorize.searchParams.set("code_challenge", challenge);
+  authorize.searchParams.set("code_challenge_method", "S256");
+  return json({ authorization_url: authorize.toString() });
+}
+async function googleDriveCallback(request, env) {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (!code || !state || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET ||
+      !env.GITHUB_TOKEN_ENCRYPTION_KEY || !env.RATE_LIMITS) {
+    return new Response("Google Drive connection is not configured. Return to MolysAI.", { status: 400 });
+  }
+  const stateKey = "gd:state:" + state;
+  const stateText = await env.RATE_LIMITS.get(stateKey);
+  await env.RATE_LIMITS.delete(stateKey);
+  if (!stateText) return new Response("This Google authorisation link has expired. Return to MolysAI and try again.", { status: 400 });
+  let stateData;
+  try { stateData = JSON.parse(stateText); } catch { return new Response("Invalid sign-in state.", { status: 400 }); }
+  let tokenResponse;
+  try {
+    tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
+      body: new URLSearchParams({
+        code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: new URL("/connect/google-drive/callback", request.url).toString(),
+        grant_type: "authorization_code", code_verifier: stateData.verifier
+      })
+    });
+  } catch {
+    return new Response("Google could not be reached. Return to MolysAI and try again.", { status: 502 });
+  }
+  const tokenData = await tokenResponse.json().catch(() => ({}));
+  if (!tokenResponse.ok || !tokenData.access_token || tokenData.error) {
+    return new Response("Google authorisation failed. Check the OAuth setup and try again.", { status: 400 });
+  }
+  const record = {
+    access_token: tokenData.access_token,
+    refresh_token: tokenData.refresh_token || null,
+    expires_at: Date.now() + Number(tokenData.expires_in || 3600) * 1000,
+    scope: tokenData.scope || "https://www.googleapis.com/auth/drive.file",
+    connected_at: new Date().toISOString()
+  };
+  const encrypted = await encryptGithubRecord(record, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+  await env.RATE_LIMITS.put("gd:token:" + stateData.uidHash, encrypted);
+  await recordPersonalActivity(env, stateData.uidHash, "connected", "google_drive");
+  return new Response('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MolysAI connected</title></head><body style="font-family:system-ui;padding:32px;text-align:center"><h2>Google Drive connected</h2><p>Only files you choose to open or create with MolysAI are in scope.</p><a href="molysai://google-drive/callback?connected=1">Return to MolysAI</a></body></html>', {
+    status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+async function googleDriveStatus(request, env) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { return json({ error: error.message }, 401); }
+  if (!env.GITHUB_TOKEN_ENCRYPTION_KEY || !env.RATE_LIMITS) return json({ connected: false });
+  const uidHash = await uidHashFor(claims.sub);
+  const stored = await env.RATE_LIMITS.get("gd:token:" + uidHash);
+  if (!stored) return json({ connected: false });
+  try {
+    const record = await decryptGithubRecord(stored, env.GITHUB_TOKEN_ENCRYPTION_KEY);
+    return json({ connected: true, connected_at: record.connected_at, scope: record.scope });
+  } catch {
+    await env.RATE_LIMITS.delete("gd:token:" + uidHash);
+    return json({ connected: false });
+  }
+}
+async function googleDriveDisconnect(request, env) {
+  let claims;
+  try { claims = await firebaseClaims(request, env); }
+  catch (error) { return json({ error: error.message }, 401); }
+  const uidHash = await uidHashFor(claims.sub);
+  if (env.RATE_LIMITS) await env.RATE_LIMITS.delete("gd:token:" + uidHash);
+  await recordPersonalActivity(env, uidHash, "disconnected", "google_drive");
+  return json({ disconnected: true });
+}
+
 // Personal Connect: provider catalogue, per-user grants and append-only activity trail.
 // Provider OAuth credentials are configured as Worker secrets; never shipped in the APK.
 const PERSONAL_CONNECTORS = [
   { id: "github", name: "GitHub", category: "development", status: "available",
     capabilities: ["read", "search", "draft", "write"] },
-  { id: "google_drive", name: "Google Drive", category: "cloud_storage", status: "setup_required",
+  { id: "google_drive", name: "Google Drive", category: "cloud_storage", status: "available",
     capabilities: ["read", "search", "draft", "write"] },
   { id: "google_calendar", name: "Google Calendar", category: "productivity", status: "setup_required",
     capabilities: ["read", "search", "draft", "write"] },
@@ -476,6 +575,10 @@ export default {
     if (url.pathname === "/v1/connectors/permissions" && ["GET", "PATCH"].includes(request.method)) return personalConnectPermissions(request, env);
     if (url.pathname === "/v1/connectors/activity" && request.method === "GET") return personalConnectActivity(request, env);
     if (url.pathname === "/connect/github/start" && request.method === "GET") return githubStart(request, env);
+    if (url.pathname === "/connect/google-drive/start" && request.method === "GET") return googleDriveStart(request, env);
+    if (url.pathname === "/connect/google-drive/callback" && request.method === "GET") return googleDriveCallback(request, env);
+    if (url.pathname === "/connect/google-drive/status" && request.method === "GET") return googleDriveStatus(request, env);
+    if (url.pathname === "/connect/google-drive/disconnect" && request.method === "POST") return googleDriveDisconnect(request, env);
     if (url.pathname === "/connect/github/callback" && request.method === "GET") return githubCallback(request, env);
     if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
     if (url.pathname === "/connect/github/disconnect" && request.method === "POST") return githubDisconnect(request, env);

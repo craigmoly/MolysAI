@@ -87,6 +87,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChatMode
 import com.example.connectors.GitHubConnectorRepository
+import com.example.connectors.GoogleDriveConnectorRepository
 import com.example.voice.VoiceController
 import com.example.ui.components.ConnectorsDialog
 import com.example.ui.components.ComposerBar
@@ -134,9 +135,11 @@ fun StudioScreen(
     var editorInitialFile by remember { mutableStateOf<String?>(null) }
     var terminalOpen by remember { mutableStateOf(false) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
+    var googleDriveConnected by remember { mutableStateOf(false) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
     val githubRepository = remember { GitHubConnectorRepository() }
+    val googleDriveRepository = remember { GoogleDriveConnectorRepository() }
 
     LaunchedEffect(connectorsOpen) {
         if (connectorsOpen) {
@@ -145,6 +148,7 @@ fun StudioScreen(
             try {
                 val status = githubRepository.status()
                 githubLogin = if (status.connected) status.login ?: "GitHub account" else null
+                googleDriveConnected = googleDriveRepository.status().connected
             } catch (error: Exception) {
                 connectorNotice = error.message ?: "Could not check GitHub connection."
             } finally {
@@ -554,6 +558,37 @@ fun StudioScreen(
                         connectorNotice = "Complete GitHub authorization in your browser. Then close and reopen Connectors to refresh the status."
                     } catch (error: Exception) {
                         connectorNotice = error.message ?: "Could not start GitHub connection."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
+            driveConnected = googleDriveConnected,
+            onGoogleDriveConnect = {
+                scope.launch {
+                    connectorBusy = true
+                    connectorNotice = null
+                    try {
+                        val authorizationUrl = googleDriveRepository.start()
+                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authorizationUrl)))
+                        connectorNotice = "Complete Google consent in your browser, then return to MolysAI and reopen Connectors."
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not start Google Drive connection."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
+            onGoogleDriveDisconnect = {
+                scope.launch {
+                    connectorBusy = true
+                    connectorNotice = null
+                    try {
+                        googleDriveRepository.disconnect()
+                        googleDriveConnected = false
+                        connectorNotice = "Google Drive disconnected."
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not disconnect Google Drive."
                     } finally {
                         connectorBusy = false
                     }

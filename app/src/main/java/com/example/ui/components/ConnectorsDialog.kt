@@ -36,7 +36,10 @@ fun ConnectorsDialog(
     busy: Boolean,
     notice: String?,
     onGitHubConnect: () -> Unit,
-    onGitHubDisconnect: () -> Unit
+    onGitHubDisconnect: () -> Unit,
+    driveConnected: Boolean,
+    onGoogleDriveConnect: () -> Unit,
+    onGoogleDriveDisconnect: () -> Unit
 ) {
     val palette = LocalMolysPalette.current
     Dialog(onDismissRequest = onDismiss) {
@@ -67,10 +70,10 @@ fun ConnectorsDialog(
             Spacer(Modifier.height(10.dp))
             ConnectorService(
                 title = "Google Drive",
-                subtitle = "Google Drive files and folders you explicitly select",
-                account = null,
-                busy = false,
-                onAction = {}
+                subtitle = "Secure Google Drive sign-in; selected-file tools are being added next",
+                account = if (driveConnected) "Google Drive" else null,
+                busy = busy,
+                onAction = if (driveConnected) onGoogleDriveDisconnect else onGoogleDriveConnect
             )
             Spacer(Modifier.height(10.dp))
             ConnectorService(
@@ -143,13 +146,13 @@ private fun ConnectorService(
         }
         OutlinedButton(
             onClick = onAction,
-            enabled = !busy && (title == "GitHub"),
+            enabled = !busy && (title == "GitHub" || title == "Google Drive"),
         ) {
             Text(
                 when {
                     busy -> "Please wait"
                     account != null -> "Disconnect"
-                    title == "GitHub" -> "Connect"
+                    title == "GitHub" || title == "Google Drive" -> "Connect"
                     else -> "Coming soon"
                 }
             )
