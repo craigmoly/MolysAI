@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,6 +39,10 @@ fun ConnectorsDialog(
     onGitHubConnect: () -> Unit,
     onGitHubDisconnect: () -> Unit,
     driveConnected: Boolean,
+    githubReadEnabled: Boolean,
+    githubWriteEnabled: Boolean,
+    onGitHubReadChange: (Boolean) -> Unit,
+    onGitHubWriteChange: (Boolean) -> Unit,
     onGoogleDriveConnect: () -> Unit,
     onGoogleDriveDisconnect: () -> Unit
 ) {
@@ -67,6 +72,21 @@ fun ConnectorsDialog(
                 busy = busy,
                 onAction = if (githubLogin == null) onGitHubConnect else onGitHubDisconnect
             )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = githubReadEnabled, onCheckedChange = onGitHubReadChange, enabled = !busy)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Read GitHub repositories", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
+                    Text("Allow MolysAI to view repositories and files.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = githubWriteEnabled, onCheckedChange = onGitHubWriteChange, enabled = !busy)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Allow GitHub changes", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
+                    Text("Off by default. Each change still requires your confirmation.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Spacer(Modifier.height(10.dp))
             ConnectorService(
                 title = "Google Drive",
