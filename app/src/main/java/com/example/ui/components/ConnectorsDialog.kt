@@ -53,7 +53,7 @@ fun ConnectorsDialog(
                 color = palette.foreground, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Connect services securely. MolysAI keeps GitHub access tokens on its secure service, not on your phone.",
+                "Personal Connect lets you choose which services MolysAI can access. Provider tokens stay on the secure service, and external changes require your confirmation.",
                 style = MaterialTheme.typography.bodyMedium, color = palette.muted
             )
             Spacer(Modifier.height(16.dp))
@@ -67,15 +67,23 @@ fun ConnectorsDialog(
             Spacer(Modifier.height(10.dp))
             ConnectorService(
                 title = "Google Drive",
-                subtitle = "Choose specific files or folders to share",
+                subtitle = "Google Drive files and folders you explicitly select",
                 account = null,
                 busy = false,
                 onAction = {}
             )
             Spacer(Modifier.height(10.dp))
             ConnectorService(
-                title = "Cloudflare",
-                subtitle = "View selected Workers and deployment status",
+                title = "Cloud storage",
+                subtitle = "OneDrive, Dropbox and other supported storage providers",
+                account = null,
+                busy = false,
+                onAction = {}
+            )
+            Spacer(Modifier.height(10.dp))
+            ConnectorService(
+                title = "Other services",
+                subtitle = "Additional providers can be added through the connector framework",
                 account = null,
                 busy = false,
                 onAction = {}
@@ -84,12 +92,12 @@ fun ConnectorsDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Icon(Icons.Outlined.Lock, null, tint = palette.accent)
                 Spacer(Modifier.width(8.dp))
-                Text("GitHub access", style = MaterialTheme.typography.titleMedium,
+                Text("Access and approvals", style = MaterialTheme.typography.titleMedium,
                     color = palette.foreground)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "GitHub access supports repository discovery, file reads and writes, branch creation, and pull request creation. MolysAI will keep write actions behind your explicit approval.",
+                "Read and search permissions can be enabled separately. Creating drafts is allowed, while modifying, sending or deleting external content must always show a confirmation before execution. Google Drive and other providers require their own OAuth setup.",
                 style = MaterialTheme.typography.bodySmall, color = palette.muted
             )
             if (notice != null) {
