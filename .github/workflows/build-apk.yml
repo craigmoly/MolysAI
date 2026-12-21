@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - master
+      - feature/personal-connect
   workflow_dispatch:
 
 permissions:
