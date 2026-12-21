@@ -43,6 +43,10 @@ fun ConnectorsDialog(
     githubWriteEnabled: Boolean,
     onGitHubReadChange: (Boolean) -> Unit,
     onGitHubWriteChange: (Boolean) -> Unit,
+    webReadEnabled: Boolean,
+    webSearchEnabled: Boolean,
+    onWebReadChange: (Boolean) -> Unit,
+    onWebSearchChange: (Boolean) -> Unit,
     onGoogleDriveConnect: () -> Unit,
     onGoogleDriveDisconnect: () -> Unit
 ) {
@@ -85,6 +89,24 @@ fun ConnectorsDialog(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Allow GitHub changes", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
                     Text("Off by default. Each change still requires your confirmation.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Public Web", color = palette.foreground, style = MaterialTheme.typography.titleMedium)
+            Text("Search the web and read public HTTPS webpages. Private accounts and saved passwords are not accessed by this feature.",
+                color = palette.muted, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = webSearchEnabled, onCheckedChange = onWebSearchChange, enabled = !busy)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Search public websites", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
+                    Text("Allow MolysAI to find current information online.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = webReadEnabled, onCheckedChange = onWebReadChange, enabled = !busy)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Read public webpages", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
+                    Text("Allow MolysAI to open and summarise public HTTPS pages.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Spacer(Modifier.height(10.dp))
