@@ -532,7 +532,7 @@ async function googleDriveDisconnect(request, env) {
 // Personal Connect: provider catalogue, per-user grants and append-only activity trail.
 // Provider OAuth credentials are configured as Worker secrets; never shipped in the APK.
 const PERSONAL_CONNECTORS = [
-  { id: "github", name: "GitHub", category: "development", status: "available",
+  { id: "web", name: "Public Web", category: "web", status: "available",\n    capabilities: ["read", "search"] },\n  { id: "github", name: "GitHub", category: "development", status: "available",
     capabilities: ["read", "search", "draft", "write"] },
   { id: "google_drive", name: "Google Drive", category: "cloud_storage", status: "available",
     capabilities: ["read", "search", "draft", "write"] },
@@ -627,10 +627,149 @@ async function personalConnectActivity(request, env) {
   }
 }
 
+
+const WEB_MAX_QUERY = 300;
+const WEB_MAX_RESULTS = 8;
+const WEB_MAX_PAGE_BYTES = 1024 * 1024;
+
+function isPublicWebUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  if (url.protocol !== "https:" || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") ||
+      host.endsWith(".local") || host.endsWith(".internal") ||
+      host.endsWith(".test") || host.endsWith(".invalid")) return false;
+  // Reject IP literals entirely; web tools only need normal public hostnames.
+  if (/^[0-9.]+$/.test(host) || host.includes(":")) return false;
+  return true;
+}
+
+async function fetchPublicWebPage(value, accept) {
+  let target = new URL(value);
+  for (let hop = 0; hop < 4; hop++) {
+    if (!isPublicWebUrl(target.toString())) throw new Error("Only public HTTPS websites are allowed.");
+    const response = await fetch(target.toString(), {
+      method: "GET",
+      redirect: "manual",
+      headers: {
+        "User-Agent": "MolysAI-WebTools/1.0 (+https://molysai-api.craigmoly.workers.dev)",
+        "Accept": accept || "text/html,application/xhtml+xml,application/json,text/plain;q=0.9"
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("Location");
+      if (!location) throw new Error("Website returned an invalid redirect.");
+      target = new URL(location, target);
+      continue;
+    }
+    if (!response.ok) throw new Error("Website returned HTTP " + response.status + ".");
+    const length = Number(response.headers.get("Content-Length") || "0");
+    if (length > WEB_MAX_PAGE_BYTES) throw new Error("The webpage is too large to read.");
+    const type = (response.headers.get("Content-Type") || "").toLowerCase();
+    if (!/(text\/html|application\/xhtml\+xml|application\/json|text\/plain)/.test(type)) {
+      throw new Error("This web tool supports public HTML, JSON and plain-text pages only.");
+    }
+    const body = await response.arrayBuffer();
+    if (body.byteLength > WEB_MAX_PAGE_BYTES) throw new Error("The webpage is too large to read.");
+    return { response, target: target.toString(), text: new TextDecoder("utf-8", { fatal: false }).decode(body), type };
+  }
+  throw new Error("The website redirected too many times.");
+}
+
+function decodeHtmlText(value) {
+  return value.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10ffff, Number(n))));
+}
+function stripHtml(value) {
+  return decodeHtmlText(value
+    .replace(/<(script|style|noscript|svg|nav|footer|header|form)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<!--([\s\S]*?)-->/g, " ")
+    .replace(/<\/(p|div|article|section|h[1-6]|li|br|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, " "))
+    .replace(/[ \t\r]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+}
+
+async function webToolIdentity(request, env, permission) {
+  await requireConnectorPermission(request, env, "web", permission);
+  const claims = await firebaseClaims(request, env);
+  const uidHash = await uidHashFor(claims.sub);
+  if (!(await checkLimit(env.RATE_LIMITS, uidHash, "web-minute", 15, 60)) ||
+      !(await checkLimit(env.RATE_LIMITS, uidHash, "web-day", 100, 86400))) {
+    throw { status: 429, message: "MolysAI web usage limit reached. Try again later." };
+  }
+  return uidHash;
+}
+
+async function webSearch(request, env) {
+  try {
+    await webToolIdentity(request, env, "search");
+    const body = await request.json().catch(() => null);
+    const query = typeof body?.query === "string" ? body.query.trim().slice(0, WEB_MAX_QUERY) : "";
+    const limit = Math.max(1, Math.min(WEB_MAX_RESULTS, Number(body?.limit) || 5));
+    if (!query) return json({ error: "Enter a search query." }, 400);
+    const searchUrl = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+    const page = await fetchPublicWebPage(searchUrl, "text/html");
+    const html = page.text;
+    const blocks = html.match(/<div[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi) || [];
+    const results = [];
+    for (const block of blocks) {
+      const link = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+      if (!link) continue;
+      let href = decodeHtmlText(link[1]);
+      try {
+        const parsed = new URL(href, "https://duckduckgo.com");
+        const redirect = parsed.searchParams.get("uddg");
+        if (redirect) href = decodeURIComponent(redirect);
+      } catch { continue; }
+      if (!isPublicWebUrl(href)) continue;
+      const snippetMatch = block.match(/<a[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/a>|<div[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+      results.push({
+        title: stripHtml(link[2]).slice(0, 240),
+        url: href,
+        snippet: stripHtml(snippetMatch?.[1] || snippetMatch?.[2] || "").slice(0, 600)
+      });
+      if (results.length >= limit) break;
+    }
+    return json({ query, results, source: "DuckDuckGo", fetched_at: new Date().toISOString() });
+  } catch (error) {
+    return json({ error: error.message || "Web search failed." }, error.status || 502);
+  }
+}
+
+async function webOpen(request, env) {
+  try {
+    await webToolIdentity(request, env, "read");
+    const body = await request.json().catch(() => null);
+    const url = typeof body?.url === "string" ? body.url.trim() : "";
+    if (!isPublicWebUrl(url)) return json({ error: "Enter a valid public HTTPS webpage address." }, 400);
+    const page = await fetchPublicWebPage(url);
+    const content = page.type.includes("json") || page.type.includes("text/plain")
+      ? page.text : stripHtml(page.text);
+    return json({
+      url: page.target,
+      content_type: page.type,
+      title: (page.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+        ? stripHtml(page.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)[1]).slice(0, 240)
+        : page.target),
+      text: content.slice(0, 30000),
+      truncated: content.length > 30000,
+      fetched_at: new Date().toISOString()
+    });
+  } catch (error) {
+    return json({ error: error.message || "Could not open webpage." }, error.status || 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
     const url = new URL(request.url);
+    if (url.pathname === "/v1/web/search" && request.method === "POST") return webSearch(request, env);
+    if (url.pathname === "/v1/web/open" && request.method === "POST") return webOpen(request, env);
     if (url.pathname === "/v1/connectors/catalog" && request.method === "GET") return personalConnectCatalog(request, env);
     if (url.pathname === "/v1/connectors/permissions" && ["GET", "PATCH"].includes(request.method)) return personalConnectPermissions(request, env);
     if (url.pathname === "/v1/connectors/activity" && request.method === "GET") return personalConnectActivity(request, env);
