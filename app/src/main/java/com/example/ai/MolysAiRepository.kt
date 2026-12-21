@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.model.AiProvider
 import com.example.model.ChatMessage
 import com.example.model.ImageAttachment
+import com.example.model.ResponseSpeed
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -25,8 +26,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 
 private const val TAG = "MolysAiRepo"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FAST_PRIMARY_TIMEOUT_MS = 15_000L
+private const val QUALITY_PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val MAX_HISTORY_MESSAGES = 16
+private const val MAX_HISTORY_CHARS = 24_000
 
 private val TRANSIENT_STATUS_RE = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_STATUS_RE = Regex("\\b(?:400|401|403)\\b")
@@ -115,13 +119,14 @@ class MolysAiRepository(
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        primaryTimeoutMs: Long,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+            return withTimeout(primaryTimeoutMs) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary model timed out after ${primaryTimeoutMs}ms; falling back", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -133,15 +138,11 @@ class MolysAiRepository(
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
-    suspend fun streamReply(
-        historyMessages: List<ChatMessage>,
-        latestPromptText: String,
-        latestImage: ImageAttachment?,
-        isAppMode: Boolean,
-        provider: AiProvider = AiProvider.WORKER,
-        onAccumulatedText: (String) -> Unit
-    ): String {
-        val historyContent = historyMessages.map { msg ->
+    private fun trimHistory(historyMessages: List<ChatMessage>): List<Content> {
+        val recent = historyMessages.takeLast(MAX_HISTORY_MESSAGES)
+        val built = ArrayDeque<Content>()
+        var charBudget = MAX_HISTORY_CHARS
+        for (msg in recent.asReversed()) {
             val role = if (msg.role == "user") "user" else "model"
             val text = when {
                 msg.role == "assistant" && (msg.appHtml != null || msg.appTruncated || msg.appDropped) -> {
@@ -155,8 +156,32 @@ class MolysAiRepository(
                 }
                 else -> msg.content.ifBlank { " " }
             }
-            content(role) { text(text) }
+            val clipped = if (text.length > charBudget) {
+                if (built.isEmpty()) text.takeLast(charBudget.coerceAtLeast(1000)) else break
+            } else {
+                text
+            }
+            charBudget -= clipped.length
+            built.addFirst(content(role) { text(clipped) })
+            if (charBudget <= 0) break
         }
+        // Keep history starting on a user turn when possible for clean chat alternation.
+        while (built.isNotEmpty() && built.first().role != "user") {
+            built.removeFirst()
+        }
+        return built.toList()
+    }
+
+    suspend fun streamReply(
+        historyMessages: List<ChatMessage>,
+        latestPromptText: String,
+        latestImage: ImageAttachment?,
+        isAppMode: Boolean,
+        provider: AiProvider = AiProvider.WORKER,
+        responseSpeed: ResponseSpeed = ResponseSpeed.FAST,
+        onAccumulatedText: (String) -> Unit
+    ): String {
+        val historyContent = trimHistory(historyMessages)
 
         val bitmap = latestImage?.dataUrl?.let { decodeDataUrl(it) }
         val userTurn: Content = content("user") {
@@ -166,11 +191,23 @@ class MolysAiRepository(
             text(latestPromptText.ifBlank { "What is in this image?" })
         }
 
-        val primary = if (isAppMode) primaryAppModel else primaryChatModel
-        val fallback = if (isAppMode) fallbackAppModel else fallbackChatModel
+        val useFastFirst = responseSpeed == ResponseSpeed.FAST
+        val primary = when {
+            isAppMode && useFastFirst -> fallbackAppModel
+            isAppMode -> primaryAppModel
+            useFastFirst -> fallbackChatModel
+            else -> primaryChatModel
+        }
+        val fallback = when {
+            isAppMode && useFastFirst -> primaryAppModel
+            isAppMode -> fallbackAppModel
+            useFastFirst -> primaryChatModel
+            else -> fallbackChatModel
+        }
+        val primaryTimeoutMs = if (useFastFirst) FAST_PRIMARY_TIMEOUT_MS else QUALITY_PRIMARY_TIMEOUT_MS
 
         try {
-            val output = runWithFallback(primary, fallback) { model ->
+            val output = runWithFallback(primary, fallback, primaryTimeoutMs) { model ->
                 val sb = StringBuilder()
                 val chat = model.startChat(history = historyContent)
                 chat.sendMessageStream(userTurn).collect { chunk ->

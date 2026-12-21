@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AiProvider
 import com.example.model.AppSettings
+import com.example.model.ResponseSpeed
 import com.example.model.VoiceOption
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,13 +20,16 @@ class SettingsRepository(private val context: Context) {
         val VOICE = stringPreferencesKey("voice")
         val ACTIVE_THREAD_ID = stringPreferencesKey("active_thread_id")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val RESPONSE_SPEED = stringPreferencesKey("response_speed")
+        val LIVE_WEB_ENABLED = booleanPreferencesKey("live_web_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
             speakReplies = prefs[Keys.SPEAK_REPLIES] ?: false,
             voice = VoiceOption.fromId(prefs[Keys.VOICE]),
-            aiProvider = AiProvider.fromId(prefs[Keys.AI_PROVIDER])
+            aiProvider = AiProvider.fromId(prefs[Keys.AI_PROVIDER]),
+            responseSpeed = ResponseSpeed.fromId(prefs[Keys.RESPONSE_SPEED])
         )
     }
 
@@ -35,6 +39,14 @@ class SettingsRepository(private val context: Context) {
 
     val aiProvider: Flow<AiProvider> = context.dataStore.data.map { prefs ->
         AiProvider.fromId(prefs[Keys.AI_PROVIDER])
+    }
+
+    val responseSpeed: Flow<ResponseSpeed> = context.dataStore.data.map { prefs ->
+        ResponseSpeed.fromId(prefs[Keys.RESPONSE_SPEED])
+    }
+
+    val liveWebEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LIVE_WEB_ENABLED] ?: false
     }
 
     suspend fun updateSpeakReplies(enabled: Boolean) {
@@ -55,11 +67,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun updateResponseSpeed(speed: ResponseSpeed) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RESPONSE_SPEED] = speed.id
+        }
+    }
+
+    suspend fun updateLiveWebEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LIVE_WEB_ENABLED] = enabled
+        }
+    }
+
     suspend fun updateSettings(settings: AppSettings) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SPEAK_REPLIES] = settings.speakReplies
             prefs[Keys.VOICE] = settings.voice.id
             prefs[Keys.AI_PROVIDER] = settings.aiProvider.id
+            prefs[Keys.RESPONSE_SPEED] = settings.responseSpeed.id
         }
     }
 

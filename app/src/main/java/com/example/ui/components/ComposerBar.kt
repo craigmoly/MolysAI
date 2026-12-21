@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -91,6 +92,8 @@ fun ComposerBar(
     onCancelVoice: () -> Unit,
     onSubmit: () -> Unit,
     onStopAll: () -> Unit,
+    liveWebEnabled: Boolean = false,
+    onToggleLiveWeb: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalMolysPalette.current
@@ -208,6 +211,39 @@ fun ComposerBar(
                             ) {
                                 Text(
                                     text = item.label,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                    if (mode != ChatMode.APP) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = if (liveWebEnabled) palette.accent.copy(alpha = 0.2f) else Color.Transparent,
+                            contentColor = if (liveWebEnabled) palette.accent else palette.muted,
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = 1.dp,
+                                color = if (liveWebEnabled) palette.accent else palette.line
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onToggleLiveWeb() }
+                                .testTag("live_web_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Public,
+                                    contentDescription = stringResource(R.string.web_toggle_desc),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.web_toggle_label),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }

@@ -512,7 +512,8 @@ class FirestoreStudioRepository(
             current.appTruncated != norm.appTruncated ||
             current.appDropped != norm.appDropped ||
             current.imageDropped != norm.imageDropped ||
-            current.failed != norm.failed
+            current.failed != norm.failed ||
+            current.sources != norm.sources.take(8).map { it.take(2048) }
     }
 
     companion object {

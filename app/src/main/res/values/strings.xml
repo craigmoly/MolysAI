@@ -133,4 +133,20 @@
     <string name="terminal_history_prev">Previous command</string>
     <string name="terminal_history_next">Next command</string>
     <string name="terminal_tab">Autocomplete</string>
+    <string name="response_speed_label">Response speed</string>
+    <string name="github_browser_title">GitHub Repositories</string>
+    <string name="github_browser_back">Back to repositories</string>
+    <string name="github_browser_refresh">Refresh repositories</string>
+    <string name="github_browser_read_disabled">Enable "Read GitHub repositories" in Connectors to browse repos.</string>
+    <string name="github_browser_empty">No repositories found for this GitHub account.</string>
+    <string name="github_browser_load_file">Load file</string>
+    <string name="github_browser_readonly_note">Read-only mode. Enable "Allow GitHub changes" in Connectors to branch, commit, or open PRs.</string>
+    <string name="github_browse_repos_button">Browse repositories</string>
+    <string name="tools_connectors">Connected accounts</string>
+    <string name="web_toggle_label">Web</string>
+    <string name="web_toggle_desc">Search live web data before replying</string>
+    <string name="sources_label">Sources</string>
+    <string name="browser_ask_ai">Ask MolysAI about this page</string>
+    <string name="connectors_open_browser">Open Web Browser</string>
+    <string name="connectors_activity_title">Recent activity</string>
 </resources>

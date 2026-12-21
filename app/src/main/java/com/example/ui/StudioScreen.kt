@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
@@ -86,10 +87,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChatMode
-import com.example.connectors.GitHubConnectorRepository
-import com.example.connectors.PersonalConnectRepository
+import com.example.connectors.ConnectorActivity
 import com.example.connectors.ConnectorPermissions
+import com.example.connectors.GitHubConnectorRepository
 import com.example.connectors.GoogleDriveConnectorRepository
+import com.example.connectors.PersonalConnectRepository
 import com.example.voice.VoiceController
 import com.example.ui.components.ConnectorsDialog
 import com.example.ui.components.ComposerBar
@@ -103,6 +105,7 @@ import com.example.ui.components.SidebarContent
 import com.example.ui.components.ThinkingBox
 import com.example.ui.components.BROWSER_HOME_URL
 import com.example.ui.components.BrowserDialog
+import com.example.ui.components.GitHubRepoDialog
 import com.example.ui.components.LocalOpenBrowser
 import com.example.ui.components.LocalOpenYouTube
 import com.example.ui.components.TerminalDialog
@@ -121,6 +124,7 @@ fun StudioScreen(
     viewModel: StudioViewModel,
     userDisplayName: String? = null,
     userEmail: String? = null,
+    oauthReturnSignal: Int = 0,
     onSignOut: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -131,6 +135,7 @@ fun StudioScreen(
 
     var settingsOpen by remember { mutableStateOf(false) }
     var connectorsOpen by remember { mutableStateOf(false) }
+    var githubBrowserOpen by remember { mutableStateOf(false) }
     var youtubeUrl by remember { mutableStateOf<String?>(null) }
     var browserUrl by remember { mutableStateOf<String?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -144,11 +149,18 @@ fun StudioScreen(
     var webSearchEnabled by remember { mutableStateOf(true) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
+    var connectorActivity by remember { mutableStateOf<List<ConnectorActivity>>(emptyList()) }
     val githubRepository = remember { GitHubConnectorRepository() }
     val googleDriveRepository = remember { GoogleDriveConnectorRepository() }
     val personalConnectRepository = remember { PersonalConnectRepository() }
 
-    LaunchedEffect(connectorsOpen) {
+    LaunchedEffect(oauthReturnSignal) {
+        if (oauthReturnSignal > 0) {
+            connectorsOpen = true
+        }
+    }
+
+    LaunchedEffect(connectorsOpen, oauthReturnSignal) {
         if (connectorsOpen) {
             connectorBusy = true
             connectorNotice = null
@@ -162,6 +174,7 @@ fun StudioScreen(
                 val webGrants = personalConnectRepository.catalog().firstOrNull { it.id == "web" }?.permissions
                 webReadEnabled = webGrants?.read ?: true
                 webSearchEnabled = webGrants?.search ?: true
+                connectorActivity = runCatching { personalConnectRepository.activity() }.getOrDefault(emptyList())
             } catch (error: Exception) {
                 connectorNotice = error.message ?: "Could not check GitHub connection."
             } finally {
@@ -300,6 +313,7 @@ fun StudioScreen(
                     onOpenDrawer = {},
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
+                    onOpenConnectors = { connectorsOpen = true },
                     onOpenEditor = {
                         editorInitialFile = null
                         editorOpen = true
@@ -308,6 +322,7 @@ fun StudioScreen(
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
+                    onToggleLiveWeb = viewModel::toggleLiveWeb,
                     onDraftChange = viewModel::setDraft,
                     onPickPhoto = {
                         photoPicker.launch(
@@ -404,6 +419,7 @@ fun StudioScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onOpenBrowser = { browserUrl = BROWSER_HOME_URL },
                     onOpenYouTube = { youtubeUrl = YOUTUBE_HOME_URL },
+                    onOpenConnectors = { connectorsOpen = true },
                     onOpenEditor = {
                         editorInitialFile = null
                         editorOpen = true
@@ -412,6 +428,7 @@ fun StudioScreen(
                     onOpenSettings = { settingsOpen = true },
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
+                    onToggleLiveWeb = viewModel::toggleLiveWeb,
                     onDraftChange = viewModel::setDraft,
                     onPickPhoto = {
                         photoPicker.launch(
@@ -473,6 +490,10 @@ fun StudioScreen(
     browserUrl?.let { targetUrl ->
         BrowserDialog(
             initialUrl = targetUrl,
+            onAskAiAboutPage = { url ->
+                browserUrl = null
+                viewModel.askAboutUrl(url)
+            },
             onDismiss = { browserUrl = null }
         )
     }
@@ -519,6 +540,7 @@ fun StudioScreen(
             transferNotice = state.transferNotice,
             isPreviewingVoice = state.speakingId == VoiceController.VOICE_PREVIEW_ID,
             onAiProviderSelected = viewModel::updateAiProvider,
+            onResponseSpeedSelected = viewModel::updateResponseSpeed,
             onVoiceSelected = viewModel::updateVoice,
             onPreviewVoice = viewModel::previewVoice,
             onSpeakRepliesChanged = viewModel::updateSpeakReplies,
@@ -669,7 +691,44 @@ fun StudioScreen(
                         connectorBusy = false
                     }
                 }
-            }
+            },
+            onBrowseGitHubRepos = {
+                connectorsOpen = false
+                githubBrowserOpen = true
+            },
+            onOpenBrowser = {
+                connectorsOpen = false
+                browserUrl = BROWSER_HOME_URL
+            },
+            activity = connectorActivity
+        )
+    }
+
+    if (githubBrowserOpen) {
+        GitHubRepoDialog(
+            repository = githubRepository,
+            canRead = githubReadEnabled,
+            canWrite = githubWriteEnabled,
+            onEnableWrite = {
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions(
+                            "github",
+                            ConnectorPermissions(read = githubReadEnabled, write = true)
+                        )
+                        githubWriteEnabled = true
+                        connectorNotice = "GitHub writes enabled. MolysAI will still ask before changes."
+                        connectorActivity = runCatching { personalConnectRepository.activity() }
+                            .getOrDefault(connectorActivity)
+                    } catch (error: Exception) {
+                        connectorNotice = error.message ?: "Could not update GitHub permissions."
+                    } finally {
+                        connectorBusy = false
+                    }
+                }
+            },
+            onDismiss = { githubBrowserOpen = false }
         )
     }
 
@@ -762,11 +821,13 @@ private fun StudioMainPane(
     onOpenDrawer: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenYouTube: () -> Unit,
+    onOpenConnectors: () -> Unit,
     onOpenEditor: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
     onModeChange: (ChatMode) -> Unit,
+    onToggleLiveWeb: () -> Unit,
     onDraftChange: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onPickFiles: () -> Unit,
@@ -882,6 +943,17 @@ private fun StudioMainPane(
                                 modifier = Modifier.testTag("tools_youtube_item")
                             )
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tools_connectors), color = palette.foreground) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Link, contentDescription = null, tint = palette.muted)
+                                },
+                                onClick = {
+                                    toolsMenuOpen = false
+                                    onOpenConnectors()
+                                },
+                                modifier = Modifier.testTag("tools_connectors_item")
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.tools_editor), color = palette.foreground) },
                                 leadingIcon = {
                                     Icon(Icons.Outlined.EditNote, contentDescription = null, tint = palette.muted)
@@ -966,6 +1038,8 @@ private fun StudioMainPane(
                     onCancelVoice = onCancelVoice,
                     onSubmit = onSubmit,
                     onStopAll = onStopAll,
+                    liveWebEnabled = state.liveWebEnabled,
+                    onToggleLiveWeb = onToggleLiveWeb,
                     modifier = Modifier.widthIn(max = 768.dp)
                 )
             }

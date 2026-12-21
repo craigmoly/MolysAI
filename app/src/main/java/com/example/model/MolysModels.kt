@@ -53,6 +53,17 @@ enum class AiProvider(val id: String, val label: String) {
 }
 
 @Serializable
+enum class ResponseSpeed(val id: String, val label: String, val description: String) {
+    FAST("fast", "Fast", "Quickest replies with minimal thinking"),
+    QUALITY("quality", "Quality", "Deeper reasoning for complex prompts");
+
+    companion object {
+        fun fromId(value: String?): ResponseSpeed =
+            entries.firstOrNull { it.id == value } ?: FAST
+    }
+}
+
+@Serializable
 data class ImageAttachment(
     val name: String,
     val dataUrl: String
@@ -95,5 +106,6 @@ data class ChatThread(
 data class AppSettings(
     val speakReplies: Boolean = false,
     val voice: VoiceOption = VoiceOption.NARRATOR,
-    val aiProvider: AiProvider = AiProvider.WORKER
+    val aiProvider: AiProvider = AiProvider.WORKER,
+    val responseSpeed: ResponseSpeed = ResponseSpeed.FAST
 )

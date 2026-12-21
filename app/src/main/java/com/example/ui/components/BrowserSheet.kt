@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -198,6 +199,7 @@ private fun displayHostOf(url: String): String {
 @Composable
 fun BrowserDialog(
     initialUrl: String = BROWSER_HOME_URL,
+    onAskAiAboutPage: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = LocalMolysPalette.current
@@ -351,6 +353,26 @@ fun BrowserDialog(
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
+                            if (onAskAiAboutPage != null) {
+                                IconButton(
+                                    onClick = {
+                                        if (isSafeWebUrl(currentUrl)) {
+                                            onAskAiAboutPage(currentUrl)
+                                        }
+                                    },
+                                    enabled = isSafeWebUrl(currentUrl),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("browser_ask_ai_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                                        contentDescription = stringResource(R.string.browser_ask_ai),
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     if (isSafeWebUrl(currentUrl)) {
@@ -611,17 +633,39 @@ fun BrowserDialog(
                                     Surface(
                                         color = palette.card2,
                                         contentColor = palette.foreground,
-                                        shape = RoundedCornerShape(9.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .clickable { navigateTo(savedUrl) }
+                                        shape = RoundedCornerShape(9.dp)
                                     ) {
-                                        Text(
-                                            text = displayHostOf(savedUrl),
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clickable { navigateTo(savedUrl) }
+                                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = displayHostOf(savedUrl),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    bookmarks.remove(savedUrl)
+                                                    saveBrowserBookmarks(context, bookmarks)
+                                                },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("remove_bookmark_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = "Remove ${displayHostOf(savedUrl)} bookmark",
+                                                    tint = palette.muted,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

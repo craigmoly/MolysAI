@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -22,12 +26,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.R
+import com.example.connectors.ConnectorActivity
 import com.example.ui.theme.LocalMolysPalette
 
 @Composable
@@ -48,9 +60,14 @@ fun ConnectorsDialog(
     onWebReadChange: (Boolean) -> Unit,
     onWebSearchChange: (Boolean) -> Unit,
     onGoogleDriveConnect: () -> Unit,
-    onGoogleDriveDisconnect: () -> Unit
+    onGoogleDriveDisconnect: () -> Unit,
+    onBrowseGitHubRepos: () -> Unit = {},
+    onOpenBrowser: () -> Unit = {},
+    activity: List<ConnectorActivity> = emptyList()
 ) {
     val palette = LocalMolysPalette.current
+    var confirmEnableGitHubWrites by remember { mutableStateOf(false) }
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -77,37 +94,119 @@ fun ConnectorsDialog(
                 onAction = if (githubLogin == null) onGitHubConnect else onGitHubDisconnect
             )
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = githubReadEnabled, onCheckedChange = onGitHubReadChange, enabled = !busy)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) { onGitHubReadChange(!githubReadEnabled) }
+                    .padding(vertical = 4.dp)
+                    .testTag("github_read_permission_row")
+            ) {
+                Checkbox(
+                    checked = githubReadEnabled,
+                    onCheckedChange = onGitHubReadChange,
+                    enabled = !busy,
+                    modifier = Modifier.testTag("github_read_checkbox")
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Read GitHub repositories", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
                     Text("Allow MolysAI to view repositories and files.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = githubWriteEnabled, onCheckedChange = onGitHubWriteChange, enabled = !busy)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) {
+                        if (!githubWriteEnabled) confirmEnableGitHubWrites = true
+                        else onGitHubWriteChange(false)
+                    }
+                    .padding(vertical = 4.dp)
+                    .testTag("github_write_permission_row")
+            ) {
+                Checkbox(
+                    checked = githubWriteEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) confirmEnableGitHubWrites = true
+                        else onGitHubWriteChange(false)
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.testTag("github_write_checkbox")
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Allow GitHub changes", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
-                    Text("Off by default. Each change still requires your confirmation.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (githubWriteEnabled) "Enabled. Each branch, commit, or PR still asks first."
+                        else "Off by default. Each change still requires your confirmation.",
+                        color = if (githubWriteEnabled) palette.accent else palette.muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            if (githubLogin != null) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onBrowseGitHubRepos,
+                    enabled = !busy && githubReadEnabled,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("browse_github_repos_button")
+                ) {
+                    Text(stringResource(R.string.github_browse_repos_button))
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text("Public Web", color = palette.foreground, style = MaterialTheme.typography.titleMedium)
             Text("Search the web and read public HTTPS webpages. Private accounts and saved passwords are not accessed by this feature.",
                 color = palette.muted, style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) { onWebSearchChange(!webSearchEnabled) }
+                    .padding(vertical = 4.dp)
+            ) {
                 Checkbox(checked = webSearchEnabled, onCheckedChange = onWebSearchChange, enabled = !busy)
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Search public websites", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
                     Text("Allow MolysAI to find current information online.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) { onWebReadChange(!webReadEnabled) }
+                    .padding(vertical = 4.dp)
+            ) {
                 Checkbox(checked = webReadEnabled, onCheckedChange = onWebReadChange, enabled = !busy)
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Read public webpages", color = palette.foreground, style = MaterialTheme.typography.bodyMedium)
                     Text("Allow MolysAI to open and summarise public HTTPS pages.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onOpenBrowser,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("connectors_open_browser_button")
+            ) {
+                androidx.compose.material3.Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.width(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.connectors_open_browser))
             }
             Spacer(Modifier.height(10.dp))
             ConnectorService(
@@ -145,6 +244,26 @@ fun ConnectorsDialog(
                 "Read and search permissions can be enabled separately. Creating drafts is allowed, while modifying, sending or deleting external content must always show a confirmation before execution. Google Drive and other providers require their own OAuth setup.",
                 style = MaterialTheme.typography.bodySmall, color = palette.muted
             )
+            if (activity.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = stringResource(R.string.connectors_activity_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.foreground
+                )
+                Spacer(Modifier.height(6.dp))
+                activity.take(5).forEach { item ->
+                    val label = item.type.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
+                    val source = item.connector?.replace('_', ' ') ?: "service"
+                    val timestamp = item.at.take(16).replace('T', ' ')
+                    Text(
+                        text = "$label · $source · $timestamp",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+            }
             if (notice != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(notice, color = palette.muted, style = MaterialTheme.typography.bodySmall)
@@ -157,6 +276,43 @@ fun ConnectorsDialog(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground)
             ) { Text("Done") }
         }
+    }
+
+    if (confirmEnableGitHubWrites) {
+        AlertDialog(
+            onDismissRequest = { confirmEnableGitHubWrites = false },
+            containerColor = palette.card,
+            title = { Text("Enable GitHub changes?", color = palette.foreground) },
+            text = {
+                Text(
+                    "MolysAI will be allowed to create branches, commit files, and open pull requests on your connected GitHub account. Every individual change will still ask for your confirmation first.",
+                    color = palette.muted
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmEnableGitHubWrites = false },
+                    modifier = Modifier.testTag("cancel_enable_github_writes")
+                ) {
+                    Text(stringResource(R.string.cancel), color = palette.muted)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmEnableGitHubWrites = false
+                        onGitHubWriteChange(true)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.accentForeground
+                    ),
+                    modifier = Modifier.testTag("confirm_enable_github_writes")
+                ) {
+                    Text("Enable")
+                }
+            }
+        )
     }
 }
 

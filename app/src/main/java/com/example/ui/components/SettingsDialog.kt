@@ -65,6 +65,7 @@ import com.example.R
 import com.example.ai.ensureDebugAppCheckToken
 import com.example.model.AiProvider
 import com.example.model.AppSettings
+import com.example.model.ResponseSpeed
 import com.example.model.VoiceOption
 import com.example.ui.theme.LocalMolysPalette
 import kotlinx.coroutines.delay
@@ -82,6 +83,7 @@ fun SettingsDialog(
     transferNotice: String?,
     isPreviewingVoice: Boolean,
     onAiProviderSelected: (AiProvider) -> Unit,
+    onResponseSpeedSelected: (ResponseSpeed) -> Unit,
     onVoiceSelected: (VoiceOption) -> Unit,
     onPreviewVoice: (VoiceOption) -> Unit,
     onSpeakRepliesChanged: (Boolean) -> Unit,
@@ -231,6 +233,66 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.muted
                 )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = stringResource(R.string.response_speed_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.foreground
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ResponseSpeed.entries.forEach { speed ->
+                    val selected = speed == settings.responseSpeed
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) palette.accent.copy(alpha = 0.16f) else palette.card2)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) palette.accent else palette.line,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onResponseSpeedSelected(speed) }
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("speed_${speed.id}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = speed.label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (selected) palette.accent else palette.foreground,
+                                maxLines = 1
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = speed.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             if (BuildConfig.DEBUG) {

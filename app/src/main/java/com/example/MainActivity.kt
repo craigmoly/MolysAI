@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,8 +9,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,23 +32,39 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
+    private var oauthReturnSignal by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Configure Firebase App Check with launch intent before any UI or ViewModels.
         configureAppCheck(this, intent)
+        handleOAuthReturn(intent)
 
         enableEdgeToEdge()
         setContent {
             MolysTheme {
-                MolysAppRoot()
+                MolysAppRoot(oauthReturnSignal = oauthReturnSignal)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthReturn(intent)
+    }
+
+    private fun handleOAuthReturn(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "molysai" && (data.host == "github" || data.host == "google-drive")) {
+            oauthReturnSignal++
         }
     }
 }
 
 @Composable
-private fun MolysAppRoot() {
+private fun MolysAppRoot(oauthReturnSignal: Int) {
     val authFlow = remember { Firebase.auth.authStateFlow() }
     val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
@@ -84,6 +103,7 @@ private fun MolysAppRoot() {
                 viewModel = studioViewModel,
                 userDisplayName = user.displayName,
                 userEmail = user.email,
+                oauthReturnSignal = oauthReturnSignal,
                 onSignOut = {
                     signOut(
                         credentialManager = credentialManager,
