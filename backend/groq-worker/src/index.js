@@ -170,6 +170,7 @@ async function githubCallback(request, env) {
     connected_at: new Date().toISOString()
   }, env.GITHUB_TOKEN_ENCRYPTION_KEY);
   await env.RATE_LIMITS.put("gh:token:" + stateData.uidHash, encrypted);
+  await recordPersonalActivity(env, stateData.uidHash, "connected");
   return new Response('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MolysAI connected</title></head><body style="font-family:system-ui;padding:32px;text-align:center"><h2>GitHub connected</h2><p>You can return to MolysAI now.</p><a href="molysai://github/callback?connected=1">Return to MolysAI</a></body></html>', {
     status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
   });
@@ -196,6 +197,7 @@ async function githubDisconnect(request, env) {
   catch (error) { return json({ error: error.message }, 401); }
   const uidHash = await uidHashFor(claims.sub);
   if (env.RATE_LIMITS) await env.RATE_LIMITS.delete("gh:token:" + uidHash);
+  await recordPersonalActivity(env, uidHash, "disconnected");
   return json({ disconnected: true });
 }
 
@@ -390,6 +392,15 @@ const DEFAULT_CONNECTOR_GRANTS = {
   read: true, search: true, draft: true, write: false, send: false, delete: false,
   requireApprovalForWrites: true
 };
+
+async function recordPersonalActivity(env, uidHash, type, connector = "github") {
+  if (!env.RATE_LIMITS) return;
+  const key = "pc:activity:" + uidHash;
+  const history = JSON.parse((await env.RATE_LIMITS.get(key)) || "[]");
+  history.unshift({ type, connector, at: new Date().toISOString() });
+  await env.RATE_LIMITS.put(key, JSON.stringify(history.slice(0, 100)), { expirationTtl: 60 * 60 * 24 * 180 });
+}
+
 async function personalConnectUser(request, env) {
   const claims = await firebaseClaims(request, env);
   return { uidHash: await uidHashFor(claims.sub) };
@@ -399,10 +410,11 @@ async function personalConnectCatalog(request, env) {
     const { uidHash } = await personalConnectUser(request, env);
     const saved = env.RATE_LIMITS ? await env.RATE_LIMITS.get("pc:permissions:" + uidHash) : null;
     const permissions = saved ? JSON.parse(saved) : {};
+    const githubConnected = env.RATE_LIMITS ? !!(await env.RATE_LIMITS.get("gh:token:" + uidHash)) : false;
     return json({
       connectors: PERSONAL_CONNECTORS.map(item => ({
         ...item,
-        connected: item.id === "github" ? false : false,
+        connected: item.id === "github" ? githubConnected : false,
         permissions: { ...DEFAULT_CONNECTOR_GRANTS, ...(permissions[item.id] || {}) }
       }))
     });
