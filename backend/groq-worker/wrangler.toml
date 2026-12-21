@@ -11,3 +11,9 @@ FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
 [[kv_namespaces]]
 binding = "RATE_LIMITS"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Configure sensitive values with `npx wrangler secret put`, never as [vars]:
+# GITHUB_CLIENT_ID
+# GITHUB_CLIENT_SECRET
+# GITHUB_TOKEN_ENCRYPTION_KEY (use a long random secret)
+# Google Drive OAuth will additionally require GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.

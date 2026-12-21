@@ -1,10 +1,14 @@
 name: Build Android APK
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
       - master
+      - feature/personal-connect
   workflow_dispatch:
 
 permissions:

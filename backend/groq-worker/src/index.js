@@ -9,7 +9,7 @@ let jwksExpiry = 0;
 function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Cache-Control": "no-store"
   };
@@ -170,6 +170,7 @@ async function githubCallback(request, env) {
     connected_at: new Date().toISOString()
   }, env.GITHUB_TOKEN_ENCRYPTION_KEY);
   await env.RATE_LIMITS.put("gh:token:" + stateData.uidHash, encrypted);
+  await recordPersonalActivity(env, stateData.uidHash, "connected");
   return new Response('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MolysAI connected</title></head><body style="font-family:system-ui;padding:32px;text-align:center"><h2>GitHub connected</h2><p>You can return to MolysAI now.</p><a href="molysai://github/callback?connected=1">Return to MolysAI</a></body></html>', {
     status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
   });
@@ -196,6 +197,7 @@ async function githubDisconnect(request, env) {
   catch (error) { return json({ error: error.message }, 401); }
   const uidHash = await uidHashFor(claims.sub);
   if (env.RATE_LIMITS) await env.RATE_LIMITS.delete("gh:token:" + uidHash);
+  await recordPersonalActivity(env, uidHash, "disconnected");
   return json({ disconnected: true });
 }
 
@@ -369,10 +371,110 @@ async function githubCreatePull(request, env) {
   }
 }
 
+
+// Personal Connect: provider catalogue, per-user grants and append-only activity trail.
+// Provider OAuth credentials are configured as Worker secrets; never shipped in the APK.
+const PERSONAL_CONNECTORS = [
+  { id: "github", name: "GitHub", category: "development", status: "available",
+    capabilities: ["read", "search", "draft", "write"] },
+  { id: "google_drive", name: "Google Drive", category: "cloud_storage", status: "setup_required",
+    capabilities: ["read", "search", "draft", "write"] },
+  { id: "google_calendar", name: "Google Calendar", category: "productivity", status: "setup_required",
+    capabilities: ["read", "search", "draft", "write"] },
+  { id: "gmail", name: "Gmail", category: "communication", status: "setup_required",
+    capabilities: ["read", "search", "draft", "send"] },
+  { id: "cloud_storage", name: "Other cloud storage", category: "cloud_storage", status: "planned",
+    capabilities: ["read", "search", "draft", "write"] },
+  { id: "other", name: "Other supported services", category: "other", status: "planned",
+    capabilities: ["read", "search", "draft"] }
+];
+const DEFAULT_CONNECTOR_GRANTS = {
+  read: true, search: true, draft: true, write: false, send: false, delete: false,
+  requireApprovalForWrites: true
+};
+
+async function recordPersonalActivity(env, uidHash, type, connector = "github") {
+  if (!env.RATE_LIMITS) return;
+  const key = "pc:activity:" + uidHash;
+  const history = JSON.parse((await env.RATE_LIMITS.get(key)) || "[]");
+  history.unshift({ type, connector, at: new Date().toISOString() });
+  await env.RATE_LIMITS.put(key, JSON.stringify(history.slice(0, 100)), { expirationTtl: 60 * 60 * 24 * 180 });
+}
+
+async function personalConnectUser(request, env) {
+  const claims = await firebaseClaims(request, env);
+  return { uidHash: await uidHashFor(claims.sub) };
+}
+async function personalConnectCatalog(request, env) {
+  try {
+    const { uidHash } = await personalConnectUser(request, env);
+    const saved = env.RATE_LIMITS ? await env.RATE_LIMITS.get("pc:permissions:" + uidHash) : null;
+    const permissions = saved ? JSON.parse(saved) : {};
+    const githubConnected = env.RATE_LIMITS ? !!(await env.RATE_LIMITS.get("gh:token:" + uidHash)) : false;
+    return json({
+      connectors: PERSONAL_CONNECTORS.map(item => ({
+        ...item,
+        connected: item.id === "github" ? githubConnected : false,
+        permissions: { ...DEFAULT_CONNECTOR_GRANTS, ...(permissions[item.id] || {}) }
+      }))
+    });
+  } catch (error) {
+    return json({ error: error.message || "Could not load Personal Connect." }, 401);
+  }
+}
+async function personalConnectPermissions(request, env) {
+  try {
+    if (!env.RATE_LIMITS) return json({ error: "Personal Connect storage is not configured." }, 503);
+    const { uidHash } = await personalConnectUser(request, env);
+    const key = "pc:permissions:" + uidHash;
+    if (request.method === "GET") {
+      const saved = await env.RATE_LIMITS.get(key);
+      return json({ permissions: saved ? JSON.parse(saved) : {} });
+    }
+    if (request.method !== "PATCH") return json({ error: "Method not allowed." }, 405);
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body.connector !== "string" || !PERSONAL_CONNECTORS.some(item => item.id === body.connector) ||
+        !body.permissions || typeof body.permissions !== "object" || Array.isArray(body.permissions)) {
+      return json({ error: "A valid connector and permissions object are required." }, 400);
+    }
+    const allowed = new Set(["read", "search", "draft", "write", "send", "delete"]);
+    const grant = {};
+    for (const [name, value] of Object.entries(body.permissions)) {
+      if (!allowed.has(name) || typeof value !== "boolean") return json({ error: "Invalid permission grant." }, 400);
+      grant[name] = value;
+    }
+    // Mutating external services always require a fresh, explicit confirmation.
+    grant.requireApprovalForWrites = true;
+    const saved = await env.RATE_LIMITS.get(key);
+    const all = saved ? JSON.parse(saved) : {};
+    all[body.connector] = { ...DEFAULT_CONNECTOR_GRANTS, ...(all[body.connector] || {}), ...grant };
+    await env.RATE_LIMITS.put(key, JSON.stringify(all));
+    const logKey = "pc:activity:" + uidHash;
+    const history = JSON.parse((await env.RATE_LIMITS.get(logKey)) || "[]");
+    history.unshift({ type: "permissions_updated", connector: body.connector, at: new Date().toISOString() });
+    await env.RATE_LIMITS.put(logKey, JSON.stringify(history.slice(0, 100)), { expirationTtl: 60 * 60 * 24 * 180 });
+    return json({ saved: true, connector: body.connector, permissions: all[body.connector] });
+  } catch (error) {
+    return json({ error: error.message || "Could not update permissions." }, 401);
+  }
+}
+async function personalConnectActivity(request, env) {
+  try {
+    const { uidHash } = await personalConnectUser(request, env);
+    const history = env.RATE_LIMITS ? await env.RATE_LIMITS.get("pc:activity:" + uidHash) : null;
+    return json({ activity: history ? JSON.parse(history) : [] });
+  } catch (error) {
+    return json({ error: error.message || "Could not load activity." }, 401);
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
     const url = new URL(request.url);
+    if (url.pathname === "/v1/connectors/catalog" && request.method === "GET") return personalConnectCatalog(request, env);
+    if (url.pathname === "/v1/connectors/permissions" && ["GET", "PATCH"].includes(request.method)) return personalConnectPermissions(request, env);
+    if (url.pathname === "/v1/connectors/activity" && request.method === "GET") return personalConnectActivity(request, env);
     if (url.pathname === "/connect/github/start" && request.method === "GET") return githubStart(request, env);
     if (url.pathname === "/connect/github/callback" && request.method === "GET") return githubCallback(request, env);
     if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
