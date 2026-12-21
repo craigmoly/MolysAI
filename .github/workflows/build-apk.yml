@@ -9,6 +9,7 @@ on:
       - main
       - master
       - feature/personal-connect
+      - feature/google-drive-connector
   workflow_dispatch:
 
 permissions:
