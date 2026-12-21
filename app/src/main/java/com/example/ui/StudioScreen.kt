@@ -87,6 +87,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChatMode
 import com.example.connectors.GitHubConnectorRepository
+import com.example.connectors.PersonalConnectRepository
+import com.example.connectors.ConnectorPermissions
 import com.example.connectors.GoogleDriveConnectorRepository
 import com.example.voice.VoiceController
 import com.example.ui.components.ConnectorsDialog
@@ -136,10 +138,13 @@ fun StudioScreen(
     var terminalOpen by remember { mutableStateOf(false) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
     var googleDriveConnected by remember { mutableStateOf(false) }
+    var githubReadEnabled by remember { mutableStateOf(true) }
+    var githubWriteEnabled by remember { mutableStateOf(false) }
     var connectorBusy by remember { mutableStateOf(false) }
     var connectorNotice by remember { mutableStateOf<String?>(null) }
     val githubRepository = remember { GitHubConnectorRepository() }
     val googleDriveRepository = remember { GoogleDriveConnectorRepository() }
+    val personalConnectRepository = remember { PersonalConnectRepository() }
 
     LaunchedEffect(connectorsOpen) {
         if (connectorsOpen) {
@@ -149,6 +154,9 @@ fun StudioScreen(
                 val status = githubRepository.status()
                 githubLogin = if (status.connected) status.login ?: "GitHub account" else null
                 googleDriveConnected = googleDriveRepository.status().connected
+                val githubGrants = personalConnectRepository.catalog().firstOrNull { it.id == "github" }?.permissions
+                githubReadEnabled = githubGrants?.read ?: true
+                githubWriteEnabled = githubGrants?.write ?: false
             } catch (error: Exception) {
                 connectorNotice = error.message ?: "Could not check GitHub connection."
             } finally {
@@ -564,6 +572,30 @@ fun StudioScreen(
                 }
             },
             driveConnected = googleDriveConnected,
+            githubReadEnabled = githubReadEnabled,
+            githubWriteEnabled = githubWriteEnabled,
+            onGitHubReadChange = { enabled ->
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions("github", ConnectorPermissions(read = enabled, write = githubWriteEnabled))
+                        githubReadEnabled = enabled
+                        connectorNotice = "GitHub read permission updated."
+                    } catch (error: Exception) { connectorNotice = error.message ?: "Could not update GitHub permissions." }
+                    finally { connectorBusy = false }
+                }
+            },
+            onGitHubWriteChange = { enabled ->
+                scope.launch {
+                    connectorBusy = true
+                    try {
+                        personalConnectRepository.updatePermissions("github", ConnectorPermissions(read = githubReadEnabled, write = enabled))
+                        githubWriteEnabled = enabled
+                        connectorNotice = if (enabled) "GitHub writes enabled. MolysAI will still ask before changes." else "GitHub writes disabled."
+                    } catch (error: Exception) { connectorNotice = error.message ?: "Could not update GitHub permissions." }
+                    finally { connectorBusy = false }
+                }
+            },
             onGoogleDriveConnect = {
                 scope.launch {
                     connectorBusy = true
