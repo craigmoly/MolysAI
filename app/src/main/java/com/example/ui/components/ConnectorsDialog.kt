@@ -70,7 +70,7 @@ fun ConnectorsDialog(
             Spacer(Modifier.height(10.dp))
             ConnectorService(
                 title = "Google Drive",
-                subtitle = "Google Drive files and folders you explicitly select",
+                subtitle = "Secure Google Drive sign-in; selected-file tools are being added next",
                 account = if (driveConnected) "Google Drive" else null,
                 busy = busy,
                 onAction = if (driveConnected) onGoogleDriveDisconnect else onGoogleDriveConnect
