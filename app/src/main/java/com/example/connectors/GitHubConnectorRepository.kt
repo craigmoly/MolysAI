@@ -72,6 +72,19 @@ class GitHubConnectorRepository {
         }
     }
 
+    private class RouteNotFoundException(message: String) : IllegalStateException(message)
+
+    private suspend fun requestWithFallback(
+        primaryPath: String,
+        fallbackPath: String,
+        method: String = "GET",
+        body: String? = null
+    ): String = try {
+        request(primaryPath, method, body)
+    } catch (_: RouteNotFoundException) {
+        request(fallbackPath, method, body)
+    }
+
     private suspend fun request(path: String, method: String = "GET", body: String? = null): String =
         withContext(Dispatchers.IO) {
             if (baseUrl.isBlank()) {
@@ -92,17 +105,20 @@ class GitHubConnectorRepository {
                 }
                 val status = connection.responseCode
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val rawBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
                     val serverError = runCatching {
-                        val obj = JSONObject(body)
+                        val obj = JSONObject(rawBody)
                         obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
                             ?: obj.optString("error").takeIf(String::isNotBlank)
                     }.getOrNull()
+                    if (status == 404 && serverError.equals("Not found", ignoreCase = true)) {
+                        throw RouteNotFoundException(
+                            "The live MolysAI Worker doesn't have the GitHub routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
+                        )
+                    }
                     throw IllegalStateException(
                         when {
-                            status == 404 && serverError.equals("Not found", ignoreCase = true) ->
-                                "The live MolysAI Worker doesn't have the GitHub routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
                             !serverError.isNullOrBlank() -> serverError
                             status == 401 || status == 403 -> "Your sign-in could not be verified. Please sign in again."
                             status == 404 -> "GitHub route or repository item was not found (HTTP 404)."
@@ -111,7 +127,7 @@ class GitHubConnectorRepository {
                         }
                     )
                 }
-                body
+                rawBody
             } finally {
                 connection.disconnect()
             }
@@ -136,13 +152,20 @@ class GitHubConnectorRepository {
     }
 
     suspend fun repositories(): List<GitHubRepository> {
-        val response = Json.parseToJsonElement(request("/github/repos")).jsonObject
-        return response["repositories"]?.jsonArray?.mapNotNull { element ->
+        val response = Json.parseToJsonElement(
+            requestWithFallback("/v1/github/repos", "/github/repos")
+        ).jsonObject
+        val items = response["repositories"]?.jsonArray ?: response["repos"]?.jsonArray
+        return items?.mapNotNull { element ->
             val repo = element.jsonObject
             val fullName = repo["full_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val owner = repo["owner"]?.jsonPrimitive?.contentOrNull
+                ?: fullName.substringBefore('/', missingDelimiterValue = "")
+            val name = repo["name"]?.jsonPrimitive?.contentOrNull
+                ?: fullName.substringAfter('/', missingDelimiterValue = "")
             GitHubRepository(
-                owner = repo["owner"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                name = repo["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                owner = owner,
+                name = name,
                 fullName = fullName,
                 defaultBranch = repo["default_branch"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 private = repo["private"]?.jsonPrimitive?.booleanOrNull == true
@@ -219,14 +242,18 @@ class GitHubConnectorRepository {
             .put("message", message)
             .put("content", content)
         if (!sha.isNullOrBlank()) body.put("sha", sha)
-        val response = Json.parseToJsonElement(request("/github/repos/write", "PUT", body.toString())).jsonObject
+        val response = Json.parseToJsonElement(
+            requestWithFallback("/v1/github/file", "/github/repos/write", "PUT", body.toString())
+        ).jsonObject
         return response["sha"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("GitHub did not return the committed file SHA.")
     }
 
     suspend fun createBranch(owner: String, repo: String, branch: String, base: String): String {
         val body = JSONObject().put("owner", owner).put("repo", repo).put("branch", branch).put("base", base)
-        val response = Json.parseToJsonElement(request("/github/repos/branch", "POST", body.toString())).jsonObject
+        val response = Json.parseToJsonElement(
+            requestWithFallback("/v1/github/branches", "/github/repos/branch", "POST", body.toString())
+        ).jsonObject
         return response["sha"]?.jsonPrimitive?.contentOrNull.orEmpty()
     }
 
@@ -238,7 +265,9 @@ class GitHubConnectorRepository {
             .put("base", base)
             .put("title", title)
             .put("body", body)
-        val response = Json.parseToJsonElement(request("/github/repos/pull", "POST", payload.toString())).jsonObject
+        val response = Json.parseToJsonElement(
+            requestWithFallback("/v1/github/pulls", "/github/repos/pull", "POST", payload.toString())
+        ).jsonObject
         return response["url"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("GitHub did not return the pull request URL.")
     }

@@ -64,6 +64,19 @@ class GoogleDriveConnectorRepository {
         }
     }
 
+    private class RouteNotFoundException(message: String) : IllegalStateException(message)
+
+    private suspend fun requestWithFallback(
+        primaryPath: String,
+        fallbackPath: String,
+        method: String = "GET",
+        jsonBody: String? = null
+    ): String = try {
+        request(primaryPath, method, jsonBody)
+    } catch (_: RouteNotFoundException) {
+        request(fallbackPath, method, jsonBody)
+    }
+
     private suspend fun request(
         path: String,
         method: String = "GET",
@@ -91,10 +104,13 @@ class GoogleDriveConnectorRepository {
                     obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
                         ?: obj.optString("error").takeIf(String::isNotBlank)
                 }.getOrNull()
+                if (status == 404 && (message == null || message.equals("Not found", ignoreCase = true))) {
+                    throw RouteNotFoundException(
+                        "The live MolysAI Worker doesn't have the Google Drive routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
+                    )
+                }
                 throw IllegalStateException(
                     when {
-                        status == 404 && (message == null || message.equals("Not found", ignoreCase = true)) ->
-                            "The live MolysAI Worker doesn't have the Google Drive routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
                         !message.isNullOrBlank() -> message
                         else -> "Google Drive request failed (HTTP $status)."
                     }
@@ -123,13 +139,15 @@ class GoogleDriveConnectorRepository {
 
     suspend fun listFiles(query: String = ""): List<GoogleDriveFileItem> {
         val clean = query.trim()
-        val path = if (clean.isEmpty()) {
-            "/google-drive/files"
+        val suffix = if (clean.isEmpty()) {
+            ""
         } else {
             val encoded = URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
-            "/google-drive/files?q=$encoded"
+            "?q=$encoded"
         }
-        val response = Json.parseToJsonElement(request(path)).jsonObject
+        val response = Json.parseToJsonElement(
+            requestWithFallback("/v1/drive/files$suffix", "/google-drive/files$suffix")
+        ).jsonObject
         return response["files"]?.jsonArray?.mapNotNull { element ->
             val obj = element.jsonObject
             val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
@@ -146,7 +164,9 @@ class GoogleDriveConnectorRepository {
 
     suspend fun readFile(fileId: String): GoogleDriveFileContent {
         val encodedId = URLEncoder.encode(fileId, "UTF-8").replace("+", "%20")
-        val obj = Json.parseToJsonElement(request("/google-drive/files/$encodedId")).jsonObject
+        val obj = Json.parseToJsonElement(
+            requestWithFallback("/v1/drive/files/$encodedId", "/google-drive/files/$encodedId")
+        ).jsonObject
         return GoogleDriveFileContent(
             id = obj["id"]?.jsonPrimitive?.contentOrNull ?: fileId,
             name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "Untitled",
@@ -165,7 +185,9 @@ class GoogleDriveConnectorRepository {
             .put("name", name)
             .put("content", content)
             .put("mimeType", "text/plain")
-        val response = Json.parseToJsonElement(request("/google-drive/files", "POST", payload.toString())).jsonObject
+        val response = Json.parseToJsonElement(
+            requestWithFallback("/v1/drive/files", "/google-drive/files", "POST", payload.toString())
+        ).jsonObject
         val obj = response["file"]?.jsonObject ?: response
         return GoogleDriveFileItem(
             id = obj["id"]?.jsonPrimitive?.contentOrNull
@@ -180,6 +202,6 @@ class GoogleDriveConnectorRepository {
 
     suspend fun deleteFile(fileId: String) {
         val encodedId = URLEncoder.encode(fileId, "UTF-8").replace("+", "%20")
-        request("/google-drive/files/$encodedId", "DELETE")
+        requestWithFallback("/v1/drive/files/$encodedId", "/google-drive/files/$encodedId", "DELETE")
     }
 }

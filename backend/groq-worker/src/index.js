@@ -1109,12 +1109,19 @@ export default {
     if (url.pathname === "/connect/google-drive/callback" && request.method === "GET") return googleDriveCallback(request, env);
     if (url.pathname === "/connect/google-drive/status" && request.method === "GET") return googleDriveStatus(request, env);
     if (url.pathname === "/connect/google-drive/disconnect" && request.method === "POST") return googleDriveDisconnect(request, env);
-    if (url.pathname === "/google-drive/files" && request.method === "GET") return googleDriveListFiles(request, env, url);
-    if (url.pathname === "/google-drive/files" && request.method === "POST") return googleDriveCreateFile(request, env);
-    if (url.pathname.startsWith("/google-drive/files/")) {
+    if (url.pathname === "/google-drive/files" || url.pathname === "/v1/drive/files") {
+      if (request.method === "GET") return googleDriveListFiles(request, env, url);
+      if (request.method === "POST") return googleDriveCreateFile(request, env);
+    }
+    const drivePrefix = url.pathname.startsWith("/google-drive/files/")
+      ? "/google-drive/files/"
+      : url.pathname.startsWith("/v1/drive/files/")
+        ? "/v1/drive/files/"
+        : null;
+    if (drivePrefix) {
       let driveFileId = "";
       try {
-        driveFileId = decodeURIComponent(url.pathname.slice("/google-drive/files/".length));
+        driveFileId = decodeURIComponent(url.pathname.slice(drivePrefix.length));
       } catch {
         return json({ error: "Invalid Google Drive file ID." }, 400);
       }
@@ -1125,10 +1132,10 @@ export default {
     if (url.pathname === "/connect/github/callback" && request.method === "GET") return githubCallback(request, env);
     if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
     if (url.pathname === "/connect/github/disconnect" && request.method === "POST") return githubDisconnect(request, env);
-    if (url.pathname === "/github/repos" && request.method === "GET") return githubRepositories(request, env);
-    if (url.pathname === "/github/repos/write" && request.method === "PUT") return githubWriteFile(request, env);
-    if (url.pathname === "/github/repos/branch" && request.method === "POST") return githubCreateBranch(request, env);
-    if (url.pathname === "/github/repos/pull" && request.method === "POST") return githubCreatePull(request, env);
+    if ((url.pathname === "/github/repos" || url.pathname === "/v1/github/repos") && request.method === "GET") return githubRepositories(request, env);
+    if ((url.pathname === "/github/repos/write" || url.pathname === "/v1/github/file") && request.method === "PUT") return githubWriteFile(request, env);
+    if ((url.pathname === "/github/repos/branch" || url.pathname === "/v1/github/branches") && request.method === "POST") return githubCreateBranch(request, env);
+    if ((url.pathname === "/github/repos/pull" || url.pathname === "/v1/github/pulls") && request.method === "POST") return githubCreatePull(request, env);
     if (request.method === "GET" && url.pathname.startsWith("/github/repos/") && url.pathname.includes("/contents")) {
       return githubReadContent(request, env, url);
     }
