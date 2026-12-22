@@ -196,8 +196,8 @@ fun ComposerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(start = 2.dp, end = 36.dp, top = 2.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(start = 2.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     ChatMode.entries.forEach { item ->
                         val selected = mode == item
@@ -212,7 +212,7 @@ fun ComposerBar(
                                 .testTag("mode_${item.wireName}")
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 14.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -223,7 +223,7 @@ fun ComposerBar(
                         }
                     }
                     if (mode != ChatMode.APP) {
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                         Surface(
                             color = if (liveWebEnabled) palette.accent.copy(alpha = 0.2f) else Color.Transparent,
                             contentColor = if (liveWebEnabled) palette.accent else palette.muted,
@@ -239,9 +239,9 @@ fun ComposerBar(
                                 .testTag("live_web_toggle")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Public,
@@ -281,9 +281,9 @@ fun ComposerBar(
                             .testTag("response_speed_toggle")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = speedIcon,

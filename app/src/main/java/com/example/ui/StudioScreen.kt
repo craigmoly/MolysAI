@@ -1056,24 +1056,6 @@ private fun StudioMainPane(
                             tint = palette.muted
                         )
                     }
-                    TextButton(
-                        onClick = onNewChat,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("topbar_new_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = palette.foreground,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.new_chat_short),
-                            color = palette.foreground
-                        )
-                    }
                 }
                 HorizontalDivider(color = palette.line)
             }
