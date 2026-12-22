@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   build:
@@ -112,6 +113,45 @@ jobs:
       - name: Build debug and release APKs
         run: ./gradlew assembleDebug assembleRelease
 
+      - name: Verify built APK files
+        run: |
+          ls -lh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
+
+      - name: Prune old APK artifacts
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "/repos/${REPO}/actions/artifacts?per_page=100" > /tmp/artifacts_pages.json
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ["REPO"]
+          raw = open("/tmp/artifacts_pages.json", "r", encoding="utf-8").read()
+          dec = json.JSONDecoder()
+          idx = 0
+          items = []
+          while idx < len(raw):
+              while idx < len(raw) and raw[idx].isspace():
+                  idx += 1
+              if idx >= len(raw):
+                  break
+              obj, end = dec.raw_decode(raw, idx)
+              items.extend(obj.get("artifacts", []))
+              idx = end
+          items = [a for a in items if not a.get("expired")]
+          items.sort(key=lambda a: a.get("created_at", ""), reverse=True)
+          for art in items[2:]:
+              aid = art.get("id")
+              if aid:
+                  print(f"Deleting old artifact {aid} ({art.get('name')})")
+                  subprocess.run(
+                      ["gh", "api", "-X", "DELETE", f"/repos/{repo}/actions/artifacts/{aid}"],
+                      check=False,
+                  )
+          PY
+
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -121,4 +161,5 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0
           overwrite: true
