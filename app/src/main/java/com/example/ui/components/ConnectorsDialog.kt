@@ -84,15 +84,13 @@ fun ConnectorsDialog(
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.card)
                 .border(1.dp, palette.line, RoundedCornerShape(18.dp))
-                .verticalScroll(rememberScrollState())
                 .padding(20.dp)
         ) {
-            Text("Connectors", style = MaterialTheme.typography.headlineMedium,
-                color = palette.foreground, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
             Text(
-                "Personal Connect lets you choose which services MolysAI can access. Provider tokens stay on the secure service, and external changes require your confirmation.",
-                style = MaterialTheme.typography.bodyMedium, color = palette.muted
+                "Connectors",
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.foreground,
+                fontWeight = FontWeight.SemiBold
             )
             if (!notice.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
@@ -109,7 +107,19 @@ fun ConnectorsDialog(
                         .testTag("connectors_notice_banner")
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    "Personal Connect lets you choose which services MolysAI can access. Provider tokens stay on the secure service, and external changes require your confirmation.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.muted
+                )
+                Spacer(Modifier.height(16.dp))
             ConnectorService(
                 title = "GitHub",
                 subtitle = "Repositories, issues, pull requests and workflow status",
@@ -382,6 +392,7 @@ fun ConnectorsDialog(
                     )
                     Spacer(Modifier.height(2.dp))
                 }
+            }
             }
             Spacer(Modifier.height(14.dp))
             OutlinedButton(

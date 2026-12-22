@@ -598,6 +598,7 @@ fun StudioScreen(
             onGitHubReadChange = { enabled ->
                 scope.launch {
                     connectorBusy = true
+                    connectorNotice = "Saving GitHub read permission…"
                     try {
                         personalConnectRepository.updatePermissions("github", ConnectorPermissions(read = enabled, write = githubWriteEnabled))
                         githubReadEnabled = enabled
@@ -610,6 +611,7 @@ fun StudioScreen(
             onGitHubWriteChange = { enabled ->
                 scope.launch {
                     connectorBusy = true
+                    connectorNotice = if (enabled) "Enabling GitHub changes…" else "Disabling GitHub changes…"
                     try {
                         personalConnectRepository.updatePermissions("github", ConnectorPermissions(read = githubReadEnabled, write = enabled))
                         githubWriteEnabled = enabled
