@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.OpenInFull
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.ai.MolysAiRepository
+import com.example.connectors.MapsDirectionsHelper
 import com.example.model.ChatMessage
 import com.example.ui.theme.LocalMolysPalette
 
@@ -304,6 +307,7 @@ fun MessageListItem(
                 }
                 if (safeSources.isNotEmpty()) {
                     val openBrowser = LocalOpenBrowser.current
+                    val context = LocalContext.current
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier
@@ -318,21 +322,37 @@ fun MessageListItem(
                             color = palette.muted
                         )
                         safeSources.forEach { url ->
-                            val host = remember(url) {
-                                runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull()
-                                    ?.takeIf { it.isNotBlank() } ?: "Link"
+                            val isMapsDir = remember(url) {
+                                MapsDirectionsHelper.isGoogleMapsDirectionsUrl(url)
+                            }
+                            val label = remember(url, isMapsDir) {
+                                if (isMapsDir) {
+                                    context.getString(R.string.open_in_google_maps)
+                                } else {
+                                    runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull()
+                                        ?.takeIf { it.isNotBlank() } ?: "Link"
+                                }
                             }
                             Surface(
-                                color = palette.card,
-                                contentColor = palette.foreground,
+                                color = if (isMapsDir) palette.accent.copy(alpha = 0.16f) else palette.card,
+                                contentColor = if (isMapsDir) palette.accent else palette.foreground,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.line),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isMapsDir) palette.accent.copy(alpha = 0.65f) else palette.line
+                                ),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { openBrowser?.invoke(url) }
-                                    .testTag("message_source_chip")
+                                    .clickable {
+                                        if (isMapsDir) {
+                                            MapsDirectionsHelper.openGoogleMapsUrl(context, url)
+                                        } else {
+                                            openBrowser?.invoke(url)
+                                        }
+                                    }
+                                    .testTag(if (isMapsDir) "open_google_maps_chip" else "message_source_chip")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -340,13 +360,13 @@ fun MessageListItem(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Public,
+                                        imageVector = if (isMapsDir) Icons.Outlined.Directions else Icons.Outlined.Public,
                                         contentDescription = null,
                                         tint = palette.accent,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = host,
+                                        text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1
                                     )

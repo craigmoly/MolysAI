@@ -172,4 +172,5 @@
     <string name="memory_clear_all">Clear all</string>
     <string name="memory_empty">No saved memories yet.</string>
     <string name="memory_notice_dismiss">Dismiss memory notice</string>
+    <string name="open_in_google_maps">Open in Google Maps</string>
 </resources>
