@@ -200,7 +200,7 @@ fun MessageListItem(
 
                 if (!message.appHtml.isNullOrBlank()) {
                     if (!appInfo?.note.isNullOrBlank()) {
-                        MarkdownText(source = appInfo!!.note)
+                        MarkdownText(source = appInfo.note)
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,7 +263,7 @@ fun MessageListItem(
                     )
                 } else if (message.appTruncated || message.appDropped) {
                     if (!appInfo?.note.isNullOrBlank()) {
-                        MarkdownText(source = appInfo!!.note)
+                        MarkdownText(source = appInfo.note)
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                     Row(

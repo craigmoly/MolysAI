@@ -895,7 +895,7 @@ class StudioViewModel(
                 messages = seeded.messages + reply
             )
             draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
-            initialSyncJob?.cancelAndJoin()
+            initialSyncJob.cancelAndJoin()
             cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
                 draftFlow.update {
                     it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error))
