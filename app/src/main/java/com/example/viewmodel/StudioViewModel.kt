@@ -12,8 +12,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.ai.MolysAiRepository
+import com.example.connectors.GitHubChatContextHelper
+import com.example.connectors.GitHubConnectorRepository
 import com.example.connectors.LiveWebRepository
 import com.example.connectors.MapsDirectionsHelper
+import com.example.connectors.PersonalConnectRepository
 import com.example.data.ChatBackupManager
 import com.example.data.ChatRepository
 import com.example.data.FileAttachmentReader
@@ -99,6 +102,8 @@ class StudioViewModel(
 
     private val aiRepo = MolysAiRepository()
     private val liveWebRepo = LiveWebRepository()
+    private val githubRepo = GitHubConnectorRepository()
+    private val personalConnectRepo = PersonalConnectRepository()
     private val fileReader = FileAttachmentReader(app)
     private val localSettingsRepo = SettingsRepository(app)
 
@@ -866,7 +871,18 @@ class StudioViewModel(
                 ""
             }
 
-            val modelText = listOf(content, brief, attachedText, mapsContextSection, webReferenceSection)
+            val githubContextSection = if (runMode != ChatMode.APP && GitHubChatContextHelper.shouldAttachGitHubContext(content)) {
+                draftFlow.update { it.copy(workingText = "Checking your GitHub repositories…") }
+                GitHubChatContextHelper.fetchContext(
+                    message = content,
+                    githubRepo = githubRepo,
+                    personalConnectRepo = personalConnectRepo
+                ).orEmpty()
+            } else {
+                ""
+            }
+
+            val modelText = listOf(content, brief, attachedText, mapsContextSection, githubContextSection, webReferenceSection)
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
 
