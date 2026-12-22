@@ -90,10 +90,17 @@ class PersonalConnectRepository {
             client.newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    val message = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                    val message = runCatching {
+                        val obj = JSONObject(raw)
+                        obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+                            ?: obj.optString("error").takeIf(String::isNotBlank)
+                    }.getOrNull()
                     throw IllegalStateException(
-                        message?.takeIf(String::isNotBlank)
-                            ?: "Personal Connect request failed (HTTP ${response.code})."
+                        when {
+                            response.code == 404 -> "The live MolysAI Worker doesn't have the Personal Connect routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
+                            !message.isNullOrBlank() -> message
+                            else -> "Personal Connect request failed (HTTP ${response.code})."
+                        }
                     )
                 }
                 if (raw.isBlank()) JSONObject() else JSONObject(raw)

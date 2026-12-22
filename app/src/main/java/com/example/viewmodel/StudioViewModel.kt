@@ -27,6 +27,7 @@ import com.example.model.ChatMessage
 import com.example.model.ChatMode
 import com.example.model.ChatThread
 import com.example.model.ImageAttachment
+import com.example.model.MemoryItem
 import com.example.model.ResponseSpeed
 import com.example.model.VoiceOption
 import com.example.voice.VoiceController
@@ -37,6 +38,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -83,7 +85,9 @@ data class StudioUiState(
     val fullscreenAppHtml: String? = null,
     val fullscreenImageUrl: String? = null,
     val cloudflareConfigured: Boolean = false,
-    val liveWebEnabled: Boolean = false
+    val liveWebEnabled: Boolean = false,
+    val memories: List<MemoryItem> = emptyList(),
+    val memoryNotice: String? = null
 )
 
 class StudioViewModel(
@@ -121,7 +125,8 @@ class StudioViewModel(
         val expandedApps: Set<String> = emptySet(),
         val fullscreenAppHtml: String? = null,
         val fullscreenImageUrl: String? = null,
-        val optimisticThread: ChatThread? = null
+        val optimisticThread: ChatThread? = null,
+        val memoryNotice: String? = null
     )
 
     private val draftFlow = MutableStateFlow(DraftState())
@@ -202,15 +207,36 @@ class StudioViewModel(
     private data class LocalPrefs(
         val aiProvider: AiProvider,
         val responseSpeed: ResponseSpeed,
-        val liveWebEnabled: Boolean
+        val liveWebEnabled: Boolean,
+        val customInstructions: String,
+        val memoryEnabled: Boolean,
+        val memories: List<MemoryItem>
     )
 
     private val localPrefsFlow = combine(
-        localSettingsRepo.aiProvider,
-        localSettingsRepo.responseSpeed,
-        localSettingsRepo.liveWebEnabled
-    ) { aiProvider, responseSpeed, liveWebEnabled ->
-        LocalPrefs(aiProvider, responseSpeed, liveWebEnabled)
+        combine(
+            localSettingsRepo.aiProvider,
+            localSettingsRepo.responseSpeed,
+            localSettingsRepo.liveWebEnabled
+        ) { aiProvider, responseSpeed, liveWebEnabled ->
+            Triple(aiProvider, responseSpeed, liveWebEnabled)
+        },
+        combine(
+            localSettingsRepo.customInstructions,
+            localSettingsRepo.memoryEnabled,
+            localSettingsRepo.memories
+        ) { customInstructions, memoryEnabled, memories ->
+            Triple(customInstructions, memoryEnabled, memories)
+        }
+    ) { left, right ->
+        LocalPrefs(
+            aiProvider = left.first,
+            responseSpeed = left.second,
+            liveWebEnabled = left.third,
+            customInstructions = right.first,
+            memoryEnabled = right.second,
+            memories = right.third
+        )
     }
 
     val uiState: StateFlow<StudioUiState> = combine(
@@ -236,7 +262,9 @@ class StudioViewModel(
             speakReplies = profile?.speakReplies ?: false,
             voice = VoiceOption.fromId(profile?.voice),
             aiProvider = prefs.aiProvider,
-            responseSpeed = prefs.responseSpeed
+            responseSpeed = prefs.responseSpeed,
+            customInstructions = prefs.customInstructions,
+            memoryEnabled = prefs.memoryEnabled
         )
         val q = local.query.trim().lowercase()
         val visible = if (q.isEmpty()) {
@@ -274,7 +302,9 @@ class StudioViewModel(
             fullscreenAppHtml = local.fullscreenAppHtml,
             fullscreenImageUrl = local.fullscreenImageUrl,
             cloudflareConfigured = aiRepo.isCloudflareConfigured(),
-            liveWebEnabled = prefs.liveWebEnabled
+            liveWebEnabled = prefs.liveWebEnabled,
+            memories = prefs.memories,
+            memoryNotice = local.memoryNotice
         )
     }.stateIn(
         scope = viewModelScope,
@@ -777,7 +807,9 @@ class StudioViewModel(
                 }
             }
 
-            if (runMode != ChatMode.APP && uiState.value.liveWebEnabled && content.isNotBlank()) {
+            val manualWeb = uiState.value.liveWebEnabled
+            val autoWeb = !manualWeb && detectedUrls.isEmpty() && LiveWebRepository.shouldAutoSearch(content)
+            if (runMode != ChatMode.APP && (manualWeb || autoWeb) && content.isNotBlank()) {
                 draftFlow.update { it.copy(workingText = "Searching the web…") }
                 try {
                     val search = liveWebRepo.search(content, limit = 5)
@@ -789,14 +821,16 @@ class StudioViewModel(
                         liveWebBlocks.add(
                             "Live web search (${search.source}, fetched ${search.fetchedAt}) for \"$content\":\n\n$formatted"
                         )
-                    } else {
+                    } else if (manualWeb) {
                         liveWebBlocks.add("Live web search returned no public results for \"$content\".")
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "Live web search failed", e)
-                    liveWebBlocks.add("Live web search failed (${e.message}). Tell the user clearly if current data is unavailable.")
+                    Log.w(TAG, "Live web search failed (auto=$autoWeb)", e)
+                    if (manualWeb) {
+                        liveWebBlocks.add("Live web search failed (${e.message}). Tell the user clearly if current data is unavailable.")
+                    }
                 }
             }
 
@@ -814,12 +848,15 @@ class StudioViewModel(
 
             val selectedProvider = uiState.value.settings.aiProvider
             val selectedSpeed = uiState.value.settings.responseSpeed
+            val customInstructions = uiState.value.settings.customInstructions
+            val memoryEnabled = uiState.value.settings.memoryEnabled
+            val activeMemories = if (memoryEnabled) uiState.value.memories.map { it.text } else emptyList()
 
             val usableHistory = seeded.messages.dropLast(1).filterIndexed { index, msg ->
                 if (msg.failed) return@filterIndexed false
                 val next = seeded.messages.getOrNull(index + 1)
                 !(msg.role == "user" && next?.role == "assistant" && next.failed)
-            }.takeLast(19)
+            }.takeLast(28)
 
             val replyId = UUID.randomUUID().toString()
             val assembled = aiRepo.streamReply(
@@ -829,6 +866,8 @@ class StudioViewModel(
                 isAppMode = runMode == ChatMode.APP,
                 provider = selectedProvider,
                 responseSpeed = selectedSpeed,
+                customInstructions = customInstructions,
+                memories = activeMemories,
                 onAccumulatedText = { partial ->
                     draftFlow.update { it.copy(workingText = partial) }
                 }
@@ -868,6 +907,27 @@ class StudioViewModel(
 
             if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
                 voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
+            }
+            if (memoryEnabled && runMode != ChatMode.APP && content.isNotBlank()) {
+                val snapshot = activeMemories
+                viewModelScope.launch {
+                    val extracted = aiRepo.extractNewMemories(content, snapshot)
+                    if (extracted.isNotEmpty()) {
+                        val added = localSettingsRepo.addMemories(extracted)
+                        if (added.isNotEmpty()) {
+                            val label = if (added.size == 1) {
+                                "Saved to memory: ${added.first().text}"
+                            } else {
+                                "Saved ${added.size} new memories"
+                            }
+                            draftFlow.update { it.copy(memoryNotice = label) }
+                            delay(3_500L)
+                            draftFlow.update { current ->
+                                if (current.memoryNotice == label) current.copy(memoryNotice = null) else current
+                            }
+                        }
+                    }
+                }
             }
             } catch (e: CancellationException) {
                 initialSyncJob?.cancel()
@@ -944,6 +1004,49 @@ class StudioViewModel(
         viewModelScope.launch {
             localSettingsRepo.updateResponseSpeed(speed)
         }
+    }
+
+    fun cycleResponseSpeed() {
+        val next = when (uiState.value.settings.responseSpeed) {
+            ResponseSpeed.FAST -> ResponseSpeed.QUALITY
+            ResponseSpeed.QUALITY -> ResponseSpeed.THINK
+            ResponseSpeed.THINK -> ResponseSpeed.FAST
+        }
+        updateResponseSpeed(next)
+    }
+
+    fun updateCustomInstructions(instructions: String) {
+        viewModelScope.launch {
+            localSettingsRepo.updateCustomInstructions(instructions)
+        }
+    }
+
+    fun updateMemoryEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            localSettingsRepo.updateMemoryEnabled(enabled)
+        }
+    }
+
+    fun addMemory(text: String) {
+        viewModelScope.launch {
+            localSettingsRepo.addMemories(listOf(text))
+        }
+    }
+
+    fun removeMemory(id: String) {
+        viewModelScope.launch {
+            localSettingsRepo.removeMemory(id)
+        }
+    }
+
+    fun clearMemories() {
+        viewModelScope.launch {
+            localSettingsRepo.clearMemories()
+        }
+    }
+
+    fun dismissMemoryNotice() {
+        draftFlow.update { it.copy(memoryNotice = null) }
     }
 
     fun toggleLiveWeb() {

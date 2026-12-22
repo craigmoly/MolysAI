@@ -340,6 +340,8 @@ fun StudioScreen(
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
                     onToggleLiveWeb = viewModel::toggleLiveWeb,
+                    onCycleResponseSpeed = viewModel::cycleResponseSpeed,
+                    onDismissMemoryNotice = viewModel::dismissMemoryNotice,
                     onDraftChange = viewModel::setDraft,
                     onPickPhoto = {
                         photoPicker.launch(
@@ -442,6 +444,8 @@ fun StudioScreen(
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
                     onToggleLiveWeb = viewModel::toggleLiveWeb,
+                    onCycleResponseSpeed = viewModel::cycleResponseSpeed,
+                    onDismissMemoryNotice = viewModel::dismissMemoryNotice,
                     onDraftChange = viewModel::setDraft,
                     onPickPhoto = {
                         photoPicker.launch(
@@ -525,6 +529,12 @@ fun StudioScreen(
             isPreviewingVoice = state.speakingId == VoiceController.VOICE_PREVIEW_ID,
             onAiProviderSelected = viewModel::updateAiProvider,
             onResponseSpeedSelected = viewModel::updateResponseSpeed,
+            onCustomInstructionsChanged = viewModel::updateCustomInstructions,
+            memories = state.memories,
+            onMemoryEnabledChanged = viewModel::updateMemoryEnabled,
+            onAddMemory = viewModel::addMemory,
+            onRemoveMemory = viewModel::removeMemory,
+            onClearMemories = viewModel::clearMemories,
             onVoiceSelected = viewModel::updateVoice,
             onPreviewVoice = viewModel::previewVoice,
             onSpeakRepliesChanged = viewModel::updateSpeakReplies,
@@ -892,6 +902,8 @@ private fun StudioMainPane(
     onNewChat: () -> Unit,
     onModeChange: (ChatMode) -> Unit,
     onToggleLiveWeb: () -> Unit,
+    onCycleResponseSpeed: () -> Unit,
+    onDismissMemoryNotice: () -> Unit,
     onDraftChange: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onPickFiles: () -> Unit,
@@ -1065,10 +1077,46 @@ private fun StudioMainPane(
             }
         },
         bottomBar = {
-            Box(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val memoryNotice = state.memoryNotice
+                if (!memoryNotice.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 768.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accent.copy(alpha = 0.14f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(start = 12.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = memoryNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.foreground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+                        )
+                        IconButton(
+                            onClick = onDismissMemoryNotice,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("dismiss_memory_notice_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.memory_notice_dismiss),
+                                tint = palette.muted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
                 ComposerBar(
                     mode = state.mode,
                     draft = state.draft,
@@ -1093,6 +1141,8 @@ private fun StudioMainPane(
                     onStopAll = onStopAll,
                     liveWebEnabled = state.liveWebEnabled,
                     onToggleLiveWeb = onToggleLiveWeb,
+                    responseSpeed = state.settings.responseSpeed,
+                    onCycleResponseSpeed = onCycleResponseSpeed,
                     modifier = Modifier.widthIn(max = 768.dp)
                 )
             }

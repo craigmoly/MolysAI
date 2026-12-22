@@ -94,12 +94,19 @@ class GitHubConnectorRepository {
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    val serverError = runCatching { JSONObject(body).optString("error") }.getOrNull()
-                        ?.takeIf(String::isNotBlank)
+                    val serverError = runCatching {
+                        val obj = JSONObject(body)
+                        obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+                            ?: obj.optString("error").takeIf(String::isNotBlank)
+                    }.getOrNull()
                     throw IllegalStateException(
-                        serverError ?: when (status) {
-                            401, 403 -> "Your sign-in could not be verified. Please sign in again."
-                            503 -> "GitHub is not fully configured on the secure service yet."
+                        when {
+                            status == 404 && serverError.equals("Not found", ignoreCase = true) ->
+                                "The live MolysAI Worker doesn't have the GitHub routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
+                            !serverError.isNullOrBlank() -> serverError
+                            status == 401 || status == 403 -> "Your sign-in could not be verified. Please sign in again."
+                            status == 404 -> "GitHub route or repository item was not found (HTTP 404)."
+                            status == 503 -> "GitHub is not fully configured on the secure service yet."
                             else -> "GitHub connection request failed (HTTP $status)."
                         }
                     )
@@ -213,14 +220,14 @@ class GitHubConnectorRepository {
             .put("content", content)
         if (!sha.isNullOrBlank()) body.put("sha", sha)
         val response = Json.parseToJsonElement(request("/github/repos/write", "PUT", body.toString())).jsonObject
-        return response["sha"]?.jsonPrimitive?.content
+        return response["sha"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("GitHub did not return the committed file SHA.")
     }
 
     suspend fun createBranch(owner: String, repo: String, branch: String, base: String): String {
         val body = JSONObject().put("owner", owner).put("repo", repo).put("branch", branch).put("base", base)
         val response = Json.parseToJsonElement(request("/github/repos/branch", "POST", body.toString())).jsonObject
-        return response["sha"]?.jsonPrimitive?.content.orEmpty()
+        return response["sha"]?.jsonPrimitive?.contentOrNull.orEmpty()
     }
 
     suspend fun createPullRequest(owner: String, repo: String, head: String, base: String, title: String, body: String): String {
@@ -232,7 +239,7 @@ class GitHubConnectorRepository {
             .put("title", title)
             .put("body", body)
         val response = Json.parseToJsonElement(request("/github/repos/pull", "POST", payload.toString())).jsonObject
-        return response["url"]?.jsonPrimitive?.content
+        return response["url"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("GitHub did not return the pull request URL.")
     }
 }

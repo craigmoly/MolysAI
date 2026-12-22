@@ -54,12 +54,13 @@ enum class AiProvider(val id: String, val label: String) {
 
 @Serializable
 enum class ResponseSpeed(val id: String, val label: String, val description: String) {
-    FAST("fast", "Fast", "Quickest replies with minimal thinking"),
-    QUALITY("quality", "Quality", "Deeper reasoning for complex prompts");
+    FAST("fast", "Fast", "Quickest replies"),
+    QUALITY("quality", "Smart", "Best balance & reasoning"),
+    THINK("think", "Think", "Deeper step-by-step analysis");
 
     companion object {
         fun fromId(value: String?): ResponseSpeed =
-            entries.firstOrNull { it.id == value } ?: FAST
+            entries.firstOrNull { it.id == value } ?: QUALITY
     }
 }
 
@@ -103,9 +104,18 @@ data class ChatThread(
 )
 
 @Serializable
+data class MemoryItem(
+    val id: String,
+    val text: String,
+    val createdAt: Long
+)
+
+@Serializable
 data class AppSettings(
     val speakReplies: Boolean = false,
     val voice: VoiceOption = VoiceOption.NARRATOR,
     val aiProvider: AiProvider = AiProvider.WORKER,
-    val responseSpeed: ResponseSpeed = ResponseSpeed.FAST
+    val responseSpeed: ResponseSpeed = ResponseSpeed.QUALITY,
+    val customInstructions: String = "",
+    val memoryEnabled: Boolean = true
 )

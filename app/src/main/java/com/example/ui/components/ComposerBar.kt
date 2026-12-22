@@ -30,8 +30,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +70,7 @@ import com.example.R
 import com.example.model.AttachedFile
 import com.example.model.ChatMode
 import com.example.model.ImageAttachment
+import com.example.model.ResponseSpeed
 import com.example.ui.theme.LocalMolysPalette
 
 @Composable
@@ -94,6 +98,8 @@ fun ComposerBar(
     onStopAll: () -> Unit,
     liveWebEnabled: Boolean = false,
     onToggleLiveWeb: () -> Unit = {},
+    responseSpeed: ResponseSpeed = ResponseSpeed.QUALITY,
+    onCycleResponseSpeed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalMolysPalette.current
@@ -247,6 +253,50 @@ fun ComposerBar(
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    val speedIcon = when (responseSpeed) {
+                        ResponseSpeed.FAST -> Icons.Outlined.Bolt
+                        ResponseSpeed.QUALITY -> Icons.Outlined.AutoAwesome
+                        ResponseSpeed.THINK -> Icons.Outlined.Psychology
+                    }
+                    val speedHighlighted = responseSpeed != ResponseSpeed.FAST
+                    Surface(
+                        color = if (responseSpeed == ResponseSpeed.THINK) {
+                            palette.accent.copy(alpha = 0.2f)
+                        } else {
+                            Color.Transparent
+                        },
+                        contentColor = if (speedHighlighted) palette.accent else palette.muted,
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = if (responseSpeed == ResponseSpeed.THINK) palette.accent else palette.line
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onCycleResponseSpeed() }
+                            .testTag("response_speed_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = speedIcon,
+                                contentDescription = stringResource(
+                                    R.string.response_speed_toggle_desc,
+                                    responseSpeed.label
+                                ),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = responseSpeed.label,
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
                     }
                 }

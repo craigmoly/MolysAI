@@ -156,4 +156,20 @@
     <string name="google_drive_refresh">Refresh Drive files</string>
     <string name="google_drive_no_preview">Preview unavailable for this file type.</string>
     <string name="google_drive_readonly_note">Read-only mode. Enable "Allow Google Drive changes" to create or delete files.</string>
+    <string name="response_speed_toggle_desc">Switch thinking mode: %1$s</string>
+    <string name="custom_instructions_label">Custom instructions</string>
+    <string name="custom_instructions_helper">Share context or preferences so MolysAI tailors every reply to you.</string>
+    <string name="custom_instructions_placeholder">e.g. I prefer concise answers, UK English, and runnable Kotlin examples.</string>
+    <string name="custom_instructions_save">Save</string>
+    <string name="custom_instructions_saved">Saved</string>
+    <string name="custom_instructions_clear">Clear</string>
+    <string name="memory_section_title">Memory</string>
+    <string name="memory_section_helper">MolysAI automatically remembers useful facts you share across chats. Saved on this device.</string>
+    <string name="memory_use_toggle">Use saved memory</string>
+    <string name="memory_add_placeholder">Add a fact to remember…</string>
+    <string name="memory_add_button">Add</string>
+    <string name="memory_delete_desc">Delete memory</string>
+    <string name="memory_clear_all">Clear all</string>
+    <string name="memory_empty">No saved memories yet.</string>
+    <string name="memory_notice_dismiss">Dismiss memory notice</string>
 </resources>

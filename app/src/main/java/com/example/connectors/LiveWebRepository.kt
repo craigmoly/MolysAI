@@ -79,10 +79,17 @@ class LiveWebRepository {
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    val serverMessage = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                    val serverMessage = runCatching {
+                        val obj = JSONObject(raw)
+                        obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+                            ?: obj.optString("error").takeIf(String::isNotBlank)
+                    }.getOrNull()
                     throw IllegalStateException(
-                        serverMessage?.takeIf(String::isNotBlank)
-                            ?: "Live web request failed (HTTP $status)."
+                        when {
+                            status == 404 -> "The live MolysAI Worker doesn't have this web route yet. Deploy the updated worker script to enable live web search."
+                            !serverMessage.isNullOrBlank() -> serverMessage
+                            else -> "Live web request failed (HTTP $status)."
+                        }
                     )
                 }
                 JSONObject(raw)
@@ -140,5 +147,25 @@ class LiveWebRepository {
             truncated = json.optBoolean("truncated", false),
             fetchedAt = json.optString("fetched_at")
         )
+    }
+
+    companion object {
+        private val LIVE_QUERY_REGEX = Regex(
+            """\b(today|tonight|yesterday|this week|this month|this year|right now|currently|latest|recent|newest|breaking|news|headlines?|updates?|scores?|matches?|fixtures?|standings|weather|forecast|temperature|stocks?|share price|market cap|crypto|bitcoin|ethereum|exchange rate|price of|how much is|cost of|release date|who won|winner of|who is the current|current ceo|current president|prime minister|election|results|schedule|open now|near me|fact check|check online|look up|search for|2025|2026|2027)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val NON_WEB_TASK_PREFIX = Regex(
+            """^(write|draft|compose|rewrite|summarize|summarise|translate|refactor|fix|debug|explain how to|create a|generate a)\s+(a|an|the|this|my)?\s*(poem|story|essay|email|letter|code|function|class|script|regex|app|html)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun shouldAutoSearch(query: String): Boolean {
+            val clean = query.trim()
+            if (clean.length < 8 || clean.length > 400) return false
+            if ("```" in clean) return false
+            if (NON_WEB_TASK_PREFIX.containsMatchIn(clean)) return false
+            return LIVE_QUERY_REGEX.containsMatchIn(clean)
+        }
     }
 }

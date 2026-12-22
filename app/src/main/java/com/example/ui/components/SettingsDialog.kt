@@ -22,11 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Upload
@@ -38,9 +40,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,8 +59,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -63,8 +70,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
 import com.example.ai.ensureDebugAppCheckToken
+import com.example.data.SettingsRepository
 import com.example.model.AiProvider
 import com.example.model.AppSettings
+import com.example.model.MemoryItem
 import com.example.model.ResponseSpeed
 import com.example.model.VoiceOption
 import com.example.ui.theme.LocalMolysPalette
@@ -84,6 +93,12 @@ fun SettingsDialog(
     isPreviewingVoice: Boolean,
     onAiProviderSelected: (AiProvider) -> Unit,
     onResponseSpeedSelected: (ResponseSpeed) -> Unit,
+    onCustomInstructionsChanged: (String) -> Unit,
+    memories: List<MemoryItem> = emptyList(),
+    onMemoryEnabledChanged: (Boolean) -> Unit = {},
+    onAddMemory: (String) -> Unit = {},
+    onRemoveMemory: (String) -> Unit = {},
+    onClearMemories: () -> Unit = {},
     onVoiceSelected: (VoiceOption) -> Unit,
     onPreviewVoice: (VoiceOption) -> Unit,
     onSpeakRepliesChanged: (Boolean) -> Unit,
@@ -96,10 +111,39 @@ fun SettingsDialog(
 ) {
     val palette = LocalMolysPalette.current
     var voiceMenuExpanded by remember { mutableStateOf(false) }
-    var providerMenuExpanded by remember { mutableStateOf(false) }
+    var instructionsField by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = settings.customInstructions,
+                selection = TextRange(settings.customInstructions.length)
+            )
+        )
+    }
+    var instructionsSavedFlash by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.customInstructions) {
+        if (settings.customInstructions != instructionsField.text.trim()) {
+            instructionsField = TextFieldValue(
+                text = settings.customInstructions,
+                selection = TextRange(settings.customInstructions.length)
+            )
+        }
+    }
+    LaunchedEffect(instructionsSavedFlash) {
+        if (instructionsSavedFlash) {
+            delay(1_500L)
+            instructionsSavedFlash = false
+        }
+    }
+    val hasUnsavedInstructions = instructionsField.text.trim() != settings.customInstructions.trim()
+    val closeWithSave: () -> Unit = {
+        if (hasUnsavedInstructions) {
+            onCustomInstructionsChanged(instructionsField.text)
+        }
+        onDismiss()
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = closeWithSave,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(
@@ -261,19 +305,20 @@ fun SettingsDialog(
                             )
                             .clickable { onResponseSpeedSelected(speed) }
                             .minimumInteractiveComponentSize()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
                             .testTag("speed_${speed.id}"),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = speed.label,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (selected) palette.accent else palette.foreground,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (selected) {
                                 Icon(
@@ -291,6 +336,272 @@ fun SettingsDialog(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.custom_instructions_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.foreground
+                )
+                Text(
+                    text = stringResource(R.string.custom_instructions_helper),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted
+                )
+                OutlinedTextField(
+                    value = instructionsField,
+                    onValueChange = { updated ->
+                        val clipped = if (updated.text.length > SettingsRepository.MAX_CUSTOM_INSTRUCTIONS_CHARS) {
+                            updated.copy(text = updated.text.take(SettingsRepository.MAX_CUSTOM_INSTRUCTIONS_CHARS))
+                        } else {
+                            updated
+                        }
+                        instructionsField = clipped
+                    },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.custom_instructions_placeholder),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.faint
+                        )
+                    },
+                    minLines = 2,
+                    maxLines = 5,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.line,
+                        focusedTextColor = palette.foreground,
+                        unfocusedTextColor = palette.foreground,
+                        cursorColor = palette.accent,
+                        focusedContainerColor = palette.card2,
+                        unfocusedContainerColor = palette.card2
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_instructions_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${instructionsField.text.length} / ${SettingsRepository.MAX_CUSTOM_INSTRUCTIONS_CHARS}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (instructionsField.text.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    instructionsField = TextFieldValue("")
+                                    onCustomInstructionsChanged("")
+                                    instructionsSavedFlash = true
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("custom_instructions_clear_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.custom_instructions_clear),
+                                    color = palette.muted
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                onCustomInstructionsChanged(instructionsField.text)
+                                instructionsSavedFlash = true
+                            },
+                            enabled = hasUnsavedInstructions || instructionsSavedFlash,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("custom_instructions_save_button")
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (instructionsSavedFlash && !hasUnsavedInstructions) {
+                                        R.string.custom_instructions_saved
+                                    } else {
+                                        R.string.custom_instructions_save
+                                    }
+                                ),
+                                color = if (hasUnsavedInstructions || instructionsSavedFlash) palette.accent else palette.faint
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            var newMemoryField by remember { mutableStateOf(TextFieldValue("")) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.memory_section_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.foreground
+                        )
+                        Text(
+                            text = stringResource(R.string.memory_section_helper),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
+                        )
+                    }
+                    Switch(
+                        checked = settings.memoryEnabled,
+                        onCheckedChange = onMemoryEnabledChanged,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.accentForeground,
+                            checkedTrackColor = palette.accent,
+                            uncheckedThumbColor = palette.muted,
+                            uncheckedTrackColor = palette.card2
+                        ),
+                        modifier = Modifier.testTag("memory_enabled_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newMemoryField,
+                        onValueChange = { updated ->
+                            newMemoryField = if (updated.text.length > SettingsRepository.MAX_MEMORY_ITEM_CHARS) {
+                                updated.copy(text = updated.text.take(SettingsRepository.MAX_MEMORY_ITEM_CHARS))
+                            } else {
+                                updated
+                            }
+                        },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.memory_add_placeholder),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.faint
+                            )
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.line,
+                            focusedTextColor = palette.foreground,
+                            unfocusedTextColor = palette.foreground,
+                            cursorColor = palette.accent,
+                            focusedContainerColor = palette.card2,
+                            unfocusedContainerColor = palette.card2
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("memory_add_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val text = newMemoryField.text.trim()
+                            if (text.length >= 3) {
+                                onAddMemory(text)
+                                newMemoryField = TextFieldValue("")
+                            }
+                        },
+                        enabled = newMemoryField.text.trim().length >= 3,
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.line),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("memory_add_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.memory_add_button))
+                    }
+                }
+
+                if (memories.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.memory_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        memories.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.card2)
+                                    .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.foreground,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onRemoveMemory(item.id) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("memory_delete_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(R.string.memory_delete_desc),
+                                        tint = palette.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onClearMemories,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("memory_clear_all_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.memory_clear_all),
+                                color = palette.danger
+                            )
+                        }
                     }
                 }
             }
@@ -578,7 +889,7 @@ fun SettingsDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             Button(
-                onClick = onDismiss,
+                onClick = closeWithSave,
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.accent,

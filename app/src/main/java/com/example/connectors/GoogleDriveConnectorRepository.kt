@@ -86,13 +86,18 @@ class GoogleDriveConnectorRepository {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
+                val message = runCatching {
+                    val obj = JSONObject(body)
+                    obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+                        ?: obj.optString("error").takeIf(String::isNotBlank)
+                }.getOrNull()
                 throw IllegalStateException(
-                    message?.takeIf(String::isNotBlank)
-                        ?: when (status) {
-                            404 -> "Google Drive file tools require updating your Cloudflare Worker."
-                            else -> "Google Drive request failed (HTTP $status)."
-                        }
+                    when {
+                        status == 404 && (message == null || message.equals("Not found", ignoreCase = true)) ->
+                            "The live MolysAI Worker doesn't have the Google Drive routes yet. Deploy backend/groq-worker/src/index.js to Cloudflare Workers."
+                        !message.isNullOrBlank() -> message
+                        else -> "Google Drive request failed (HTTP $status)."
+                    }
                 )
             }
             body
