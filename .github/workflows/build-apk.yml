@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -142,7 +142,7 @@ jobs:
               idx = end
           items = [a for a in items if not a.get("expired")]
           items.sort(key=lambda a: a.get("created_at", ""), reverse=True)
-          for art in items[2:]:
+          for art in items:
               aid = art.get("id")
               if aid:
                   print(f"Deleting old artifact {aid} ({art.get('name')})")
@@ -152,7 +152,30 @@ jobs:
                   )
           PY
 
+      - name: Publish APKs to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="latest-apk"
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          NOTES="Built from commit ${GITHUB_SHA:0:7} (workflow run #${GITHUB_RUN_NUMBER})."
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DEBUG_APK" "$RELEASE_APK" --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --title "Latest MolysAI APKs" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$DEBUG_APK" "$RELEASE_APK" \
+              --repo "$REPO" \
+              --target "$GITHUB_SHA" \
+              --title "Latest MolysAI APKs" \
+              --notes "$NOTES"
+          fi
+
       - name: Upload APK artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: MolysAI-Android-APKs
