@@ -9,6 +9,7 @@ import com.example.model.ChatMessage
 import com.example.model.ImageAttachment
 import com.example.model.ResponseSpeed
 import com.google.firebase.Firebase
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -25,6 +26,9 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -78,6 +82,25 @@ data class AppExtraction(
 class MolysAiRepository(
     private val workerClient: MolysAiWorkerClient = MolysAiWorkerClient()
 ) {
+
+    /**
+     * Ask App Check for a currently valid token before using Firebase AI Logic.
+     * The SDK returns its cached token when valid and refreshes it when necessary.
+     * The long-lived debug secret remains stored on-device and is registered only once.
+     */
+    private suspend fun prepareAppCheckToken() {
+        withTimeout(15_000L) {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                FirebaseAppCheck.getInstance().getAppCheckToken(false)
+                    .addOnSuccessListener {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                    .addOnFailureListener { error ->
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+            }
+        }
+    }
 
     @Suppress("unused")
     fun isCloudflareConfigured(): Boolean = false
@@ -272,6 +295,8 @@ class MolysAiRepository(
         memories: List<String> = emptyList(),
         onAccumulatedText: (String) -> Unit
     ): String {
+        // Warm/refresh App Check before Firebase AI Logic sends its request.
+        prepareAppCheckToken()
         val useCompactHistory = responseSpeed == ResponseSpeed.FAST
         val historyContent = trimHistory(
             historyMessages = historyMessages,
@@ -357,6 +382,7 @@ class MolysAiRepository(
         if (!MEMORY_CUE_REGEX.containsMatchIn(clean)) return emptyList()
         if (SECRET_CUE_REGEX.containsMatchIn(clean)) return emptyList()
         return try {
+            prepareAppCheckToken()
             val prompt = buildString {
                 append("Existing saved memories:\n")
                 if (existingMemories.isEmpty()) {
