@@ -73,8 +73,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         }
 
         // Explicitly disable automatic App Check token refresh for this app instance.
-        FirebaseAppCheck.getInstance().setTokenAutoRefreshEnabled(false)
-        Log.d(TAG, "App Check automatic token refresh disabled.")
+        FirebaseAppCheck.getInstance().setTokenAutoRefreshEnabled(true)
+        Log.d(TAG, "App Check automatic token refresh enabled.")
     } catch (e: Exception) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
