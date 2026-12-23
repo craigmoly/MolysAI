@@ -71,6 +71,10 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 Log.e(TAG, "recaptcha_site_key string resource not found in package.")
             }
         }
+
+        // Explicitly disable automatic App Check token refresh for this app instance.
+        FirebaseAppCheck.getInstance().setTokenAutoRefreshEnabled(false)
+        Log.d(TAG, "App Check automatic token refresh disabled.")
     } catch (e: Exception) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
