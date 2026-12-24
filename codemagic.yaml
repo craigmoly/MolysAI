@@ -1,0 +1,71 @@
+workflows:
+  molysai-android:
+    name: MolysAI Android APKs
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      java: 21
+      vars:
+        ANDROID_COMPILE_SDK: "36"
+        ANDROID_BUILD_TOOLS: "36.0.0"
+        PACKAGE_NAME: "com.aistudio.molysai.qxkrmp"
+      # Create this group in Codemagic > Teams > Environment variables.
+      # Add FIREBASE_GOOGLE_SERVICES_JSON and, ideally, MOLYSAI_DEBUG_KEYSTORE_BASE64.
+      groups:
+        - molysai-secrets
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Configure Firebase
+        script: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "FIREBASE_GOOGLE_SERVICES_JSON is missing from the molysai-secrets environment group."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
+          python3 - <<'PY'
+          import json, sys
+          with open("app/google-services.json", encoding="utf-8") as f:
+              data = json.load(f)
+          target = next((c for c in data.get("client", [])
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              == "com.aistudio.molysai.qxkrmp"), None)
+          if target is None:
+              sys.exit("Firebase config does not contain the MolysAI Android package.")
+          if not any(o.get("client_type") == 3 for o in target.get("oauth_client", [])):
+              sys.exit("Firebase config is missing the Google Sign-In Web OAuth client.")
+          print("Firebase configuration verified.")
+          PY
+      - name: Restore Android signing key
+        script: |
+          set -euo pipefail
+          if [ -n "${MOLYSAI_DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$MOLYSAI_DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+            keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
+          else
+            echo "MOLYSAI_DEBUG_KEYSTORE_BASE64 is not set; generating a temporary build key."
+            keytool -genkeypair -v -keystore debug.keystore -storetype JKS \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          chmod +x gradlew
+      - name: Run unit tests
+        script: ./gradlew testDebugUnitTest
+      - name: Run Android lint
+        script: ./gradlew lintDebug
+      - name: Build APKs
+        script: ./gradlew assembleDebug assembleRelease
+    artifacts:
+      - app/build/outputs/apk/debug/app-debug.apk
+      - app/build/outputs/apk/release/app-release.apk
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
