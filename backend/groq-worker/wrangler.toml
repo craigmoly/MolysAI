@@ -3,16 +3,16 @@ main = "src/index.js"
 compatibility_date = "2026-12-16"
 
 [vars]
-# Replace with the project_id value from the Firebase google-services.json file.
-FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+# Firebase project ID from google-services.json.
+FIREBASE_PROJECT_ID = "molysai"
 
-# Create a KV namespace with: npx wrangler kv namespace create RATE_LIMITS
-# Then replace the id below with the returned namespace ID.
+# Workers KV namespace used for rate limits and connector state.
 [[kv_namespaces]]
 binding = "RATE_LIMITS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "7d6286b4809d413cbd9767d5b96474ef"
 
 # Configure sensitive values with `npx wrangler secret put`, never as [vars]:
+# OPENAI_API_KEY
 # GITHUB_CLIENT_ID
 # GITHUB_CLIENT_SECRET
 # GITHUB_TOKEN_ENCRYPTION_KEY (use a long random secret)
