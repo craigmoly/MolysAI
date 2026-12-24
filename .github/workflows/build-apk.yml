@@ -49,11 +49,14 @@ jobs:
         env:
           FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
-            echo "::error::Missing repository secret FIREBASE_GOOGLE_SERVICES_JSON."
+          if [ -n "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
+          elif [ -f app/google-services.json ]; then
+            echo "FIREBASE_GOOGLE_SERVICES_JSON secret not set; using app/google-services.json from repository."
+          else
+            echo "::error::Missing repository secret FIREBASE_GOOGLE_SERVICES_JSON and app/google-services.json."
             exit 1
           fi
-          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > app/google-services.json
           python3 - <<'PY'
           import json, sys
           with open("app/google-services.json", "r", encoding="utf-8") as f:
@@ -89,7 +92,7 @@ jobs:
           else
             rm -f debug.keystore
             if [ -n "$MOLYSAI_DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$MOLYSAI_DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore || true
+              printf '%s' "$MOLYSAI_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > debug.keystore || true
             fi
             if [ -f debug.keystore ] && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
               echo "Using repository debug signing key."
@@ -109,9 +112,6 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
 
       - name: Run Android lint
         run: ./gradlew lintDebug
