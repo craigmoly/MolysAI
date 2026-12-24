@@ -12,6 +12,12 @@ on:
       - feature/google-drive-connector
   workflow_dispatch:
 
+# Serialize builds that publish to the shared latest-apk release. This prevents
+# an older, slower run from overwriting APKs published by a newer run.
+concurrency:
+  group: molysai-latest-apk
+  cancel-in-progress: false
+
 permissions:
   contents: write
   actions: write
