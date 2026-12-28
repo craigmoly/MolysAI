@@ -139,6 +139,34 @@ class MolysAiRepository(
         )
     }
 
+    private val followUpSuggestionsModel: GenerativeModel by lazy {
+        val schema = Schema.obj(
+            mapOf(
+                "suggestions" to Schema.array(
+                    Schema.string(description = "Short tap-to-ask follow-up question under 46 characters.")
+                )
+            )
+        )
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 256
+                responseMimeType = "application/json"
+                responseSchema = schema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content("system") {
+                text(
+                    "Suggest 2 to 3 natural, useful next follow-up questions or actions the user might want to ask next. " +
+                        "Each suggestion must be short (under 46 characters), specific to the conversation, written in the user's voice, " +
+                        "and have no trailing period or quotes."
+                )
+            }
+        )
+    }
+
     private fun buildSystemInstructionText(
         customInstructions: String,
         memories: List<String>,
@@ -413,6 +441,39 @@ class MolysAiRepository(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Background memory extraction skipped", e)
+            emptyList()
+        }
+    }
+
+    suspend fun generateFollowUpSuggestions(
+        userMessage: String,
+        assistantReply: String
+    ): List<String> {
+        val cleanUser = userMessage.trim().take(600)
+        val cleanReply = assistantReply.trim().take(1_400)
+        if (cleanUser.length < 3 || cleanReply.length < 20) return emptyList()
+        return try {
+            prepareAppCheckToken()
+            val prompt = "User: $cleanUser\n\nAssistant: $cleanReply"
+            val raw = withTimeout(10_000L) {
+                val sb = StringBuilder()
+                followUpSuggestionsModel.generateContentStream(content("user") { text(prompt) }).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) sb.append(delta)
+                }
+                sb.toString()
+            }.trim()
+            if (raw.isEmpty()) return emptyList()
+            val obj = Json.parseToJsonElement(raw).jsonObject
+            obj["suggestions"]?.jsonArray?.mapNotNull { el ->
+                val text = el.jsonPrimitive.contentOrNull?.trim()?.trim('"', '\'', '.') ?: return@mapNotNull null
+                if (text.length < 4 || text.length > 52) return@mapNotNull null
+                text
+            }.orEmpty().distinct().take(3)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Follow-up suggestions skipped", e)
             emptyList()
         }
     }

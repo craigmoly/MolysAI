@@ -30,6 +30,7 @@ class SettingsRepository(private val context: Context) {
         val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
         val MEMORIES_JSON = stringPreferencesKey("memories_json")
+        val PINNED_THREAD_IDS_JSON = stringPreferencesKey("pinned_thread_ids_json")
     }
 
     private val memoryJson = Json { ignoreUnknownKeys = true }
@@ -81,6 +82,12 @@ class SettingsRepository(private val context: Context) {
 
     val approvedFolderUri: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[Keys.APPROVED_FOLDER_URI]?.takeIf { it.isNotBlank() }
+    }
+
+    val pinnedThreadIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.PINNED_THREAD_IDS_JSON]
+        if (raw.isNullOrBlank()) emptySet()
+        else runCatching { memoryJson.decodeFromString<Set<String>>(raw) }.getOrDefault(emptySet())
     }
 
     suspend fun updateSpeakReplies(enabled: Boolean) {
@@ -163,6 +170,67 @@ class SettingsRepository(private val context: Context) {
     suspend fun clearMemories() {
         context.dataStore.edit { prefs ->
             prefs.remove(Keys.MEMORIES_JSON)
+        }
+    }
+
+    suspend fun mergeMemories(remote: List<MemoryItem>): List<MemoryItem> {
+        if (remote.isEmpty()) return emptyList()
+        var mergedResult: List<MemoryItem> = emptyList()
+        context.dataStore.edit { prefs ->
+            val current = decodeMemories(prefs[Keys.MEMORIES_JSON])
+            val byKey = LinkedHashMap<String, MemoryItem>()
+            // Prefer remote entries when duplicate text/id exists, preserving order by createdAt desc.
+            (remote + current)
+                .sortedByDescending { it.createdAt }
+                .forEach { item ->
+                    val key = item.text.trim().lowercase()
+                    if (key.length >= 3 && key !in byKey) {
+                        byKey[key] = item
+                    }
+                }
+            val merged = byKey.values.take(MAX_MEMORIES)
+            mergedResult = merged
+            prefs[Keys.MEMORIES_JSON] = memoryJson.encodeToString(merged)
+        }
+        return mergedResult
+    }
+
+    suspend fun togglePinThread(threadId: String): Boolean {
+        var isPinnedNow = false
+        context.dataStore.edit { prefs ->
+            val raw = prefs[Keys.PINNED_THREAD_IDS_JSON]
+            val current = if (raw.isNullOrBlank()) mutableSetOf()
+            else runCatching { memoryJson.decodeFromString<MutableSet<String>>(raw) }.getOrDefault(mutableSetOf())
+            isPinnedNow = if (current.add(threadId)) true else {
+                current.remove(threadId)
+                false
+            }
+            if (current.isEmpty()) {
+                prefs.remove(Keys.PINNED_THREAD_IDS_JSON)
+            } else {
+                prefs[Keys.PINNED_THREAD_IDS_JSON] = memoryJson.encodeToString(current.toSet())
+            }
+        }
+        return isPinnedNow
+    }
+
+    suspend fun removePinnedThread(threadId: String) {
+        context.dataStore.edit { prefs ->
+            val raw = prefs[Keys.PINNED_THREAD_IDS_JSON] ?: return@edit
+            val current = runCatching { memoryJson.decodeFromString<MutableSet<String>>(raw) }.getOrNull() ?: return@edit
+            if (current.remove(threadId)) {
+                if (current.isEmpty()) {
+                    prefs.remove(Keys.PINNED_THREAD_IDS_JSON)
+                } else {
+                    prefs[Keys.PINNED_THREAD_IDS_JSON] = memoryJson.encodeToString(current.toSet())
+                }
+            }
+        }
+    }
+
+    suspend fun clearPinnedThreads() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.PINNED_THREAD_IDS_JSON)
         }
     }
 

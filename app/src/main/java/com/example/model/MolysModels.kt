@@ -100,7 +100,8 @@ data class ChatThread(
     val id: String,
     val title: String,
     val updatedAt: Long,
-    val messages: List<ChatMessage>
+    val messages: List<ChatMessage>,
+    val pinned: Boolean = false
 )
 
 @Serializable

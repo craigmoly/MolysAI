@@ -33,9 +33,11 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -88,6 +90,7 @@ fun ComposerBar(
     onModeChange: (ChatMode) -> Unit,
     onDraftChange: (String) -> Unit,
     onPickPhoto: () -> Unit,
+    onTakePhoto: () -> Unit = {},
     onPickFiles: () -> Unit,
     onRemoveImage: () -> Unit,
     onRemoveFiles: () -> Unit,
@@ -98,6 +101,8 @@ fun ComposerBar(
     onStopAll: () -> Unit,
     liveWebEnabled: Boolean = false,
     onToggleLiveWeb: () -> Unit = {},
+    voiceLoopEnabled: Boolean = false,
+    onToggleVoiceLoop: () -> Unit = {},
     responseSpeed: ResponseSpeed = ResponseSpeed.QUALITY,
     onCycleResponseSpeed: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -250,6 +255,39 @@ fun ComposerBar(
                                 )
                                 Text(
                                     text = stringResource(R.string.web_toggle_label),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                    if (mode == ChatMode.VOICE) {
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Surface(
+                            color = if (voiceLoopEnabled) palette.accent.copy(alpha = 0.2f) else Color.Transparent,
+                            contentColor = if (voiceLoopEnabled) palette.accent else palette.muted,
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = 1.dp,
+                                color = if (voiceLoopEnabled) palette.accent else palette.line
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onToggleVoiceLoop() }
+                                .testTag("voice_loop_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.RecordVoiceOver,
+                                    contentDescription = stringResource(R.string.hands_free_desc),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.hands_free_label),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -442,6 +480,17 @@ fun ComposerBar(
                         onDismissRequest = { attachMenuOpen = false },
                         modifier = Modifier.background(palette.card2)
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.take_photo), color = palette.foreground) },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = palette.muted)
+                            },
+                            onClick = {
+                                attachMenuOpen = false
+                                onTakePhoto()
+                            },
+                            modifier = Modifier.testTag("attach_take_photo_item")
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.pick_photo), color = palette.foreground) },
                             leadingIcon = {

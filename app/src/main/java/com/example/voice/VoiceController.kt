@@ -19,7 +19,8 @@ class VoiceController(
     private val onFinalText: (String) -> Unit,
     private val onListeningChanged: (Boolean) -> Unit,
     private val onSpeechError: (String) -> Unit,
-    private val onSpeakingIdChanged: (String?) -> Unit
+    private val onSpeakingIdChanged: (String?) -> Unit,
+    private val onSpeakingComplete: (String) -> Unit = {}
 ) {
     private var speechRecognizer: SpeechRecognizer? = null
     private var cancelledByUser = false
@@ -48,8 +49,12 @@ class VoiceController(
                             pendingChunkIndex = idx + 1
                             speakCurrentChunk(gen)
                         } else {
+                            val finishedId = activeSpeakingMessageId
                             activeSpeakingMessageId = null
                             onSpeakingIdChanged(null)
+                            if (finishedId != null && finishedId != VOICE_PREVIEW_ID) {
+                                onSpeakingComplete(finishedId)
+                            }
                         }
                     }
 

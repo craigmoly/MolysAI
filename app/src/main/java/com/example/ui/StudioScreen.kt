@@ -83,7 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import com.example.R
 import com.example.model.ChatMode
 import com.example.connectors.ConnectorActivity
@@ -235,6 +237,61 @@ fun StudioScreen(
         }
     }
 
+    var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val uri = pendingCameraUri
+        val file = pendingCameraFile
+        pendingCameraUri = null
+        pendingCameraFile = null
+        if (saved && uri != null) {
+            viewModel.onPickUris(listOf(uri))
+        } else {
+            file?.delete()
+        }
+    }
+
+    fun launchCameraCapture() {
+        runCatching {
+            val dir = File(context.cacheDir, "images").apply { mkdirs() }
+            val photoFile = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+            pendingCameraFile = photoFile
+            pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraFile?.delete()
+            pendingCameraFile = null
+            pendingCameraUri = null
+            viewModel.onCameraUnavailable()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            viewModel.onCameraPermissionDenied()
+        }
+    }
+
+    fun requestCameraCapture() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -321,6 +378,7 @@ fun StudioScreen(
                     onOpenThread = viewModel::openThread,
                     onNewChat = viewModel::newChat,
                     onDeleteThread = viewModel::removeThread,
+                    onTogglePinThread = viewModel::togglePinThread,
                     onOpenSettings = { settingsOpen = true },
                     userDisplayName = userDisplayName,
                     userEmail = userEmail,
@@ -340,6 +398,7 @@ fun StudioScreen(
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
                     onToggleLiveWeb = viewModel::toggleLiveWeb,
+                    onToggleVoiceLoop = viewModel::toggleVoiceLoop,
                     onCycleResponseSpeed = viewModel::cycleResponseSpeed,
                     onDismissMemoryNotice = viewModel::dismissMemoryNotice,
                     onDraftChange = viewModel::setDraft,
@@ -348,6 +407,7 @@ fun StudioScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onTakePhoto = ::requestCameraCapture,
                     onPickFiles = {
                         filePicker.launch(arrayOf("*/*"))
                     },
@@ -357,6 +417,7 @@ fun StudioScreen(
                     onStartOrStopVoice = ::requestVoiceInput,
                     onCancelVoice = viewModel::cancelVoice,
                     onSubmit = { viewModel.submit() },
+                    onFollowUpClick = { prompt -> viewModel.submit(textOverride = prompt) },
                     onStopAll = viewModel::stopAll,
                     onCopy = { id, text ->
                         clipboard.setText(AnnotatedString(text))
@@ -417,6 +478,7 @@ fun StudioScreen(
                                 scope.launch { drawerState.close() }
                             },
                             onDeleteThread = viewModel::removeThread,
+                            onTogglePinThread = viewModel::togglePinThread,
                             onOpenSettings = {
                                 scope.launch { drawerState.close() }
                                 settingsOpen = true
@@ -444,6 +506,7 @@ fun StudioScreen(
                     onNewChat = viewModel::newChat,
                     onModeChange = viewModel::setMode,
                     onToggleLiveWeb = viewModel::toggleLiveWeb,
+                    onToggleVoiceLoop = viewModel::toggleVoiceLoop,
                     onCycleResponseSpeed = viewModel::cycleResponseSpeed,
                     onDismissMemoryNotice = viewModel::dismissMemoryNotice,
                     onDraftChange = viewModel::setDraft,
@@ -452,6 +515,7 @@ fun StudioScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onTakePhoto = ::requestCameraCapture,
                     onPickFiles = {
                         filePicker.launch(arrayOf("*/*"))
                     },
@@ -461,6 +525,7 @@ fun StudioScreen(
                     onStartOrStopVoice = ::requestVoiceInput,
                     onCancelVoice = viewModel::cancelVoice,
                     onSubmit = { viewModel.submit() },
+                    onFollowUpClick = { prompt -> viewModel.submit(textOverride = prompt) },
                     onStopAll = viewModel::stopAll,
                     onCopy = { id, text ->
                         clipboard.setText(AnnotatedString(text))
@@ -904,10 +969,12 @@ private fun StudioMainPane(
     onNewChat: () -> Unit,
     onModeChange: (ChatMode) -> Unit,
     onToggleLiveWeb: () -> Unit,
+    onToggleVoiceLoop: () -> Unit,
     onCycleResponseSpeed: () -> Unit,
     onDismissMemoryNotice: () -> Unit,
     onDraftChange: (String) -> Unit,
     onPickPhoto: () -> Unit,
+    onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onRemoveImage: () -> Unit,
     onRemoveFiles: () -> Unit,
@@ -915,6 +982,7 @@ private fun StudioMainPane(
     onStartOrStopVoice: () -> Unit,
     onCancelVoice: () -> Unit,
     onSubmit: () -> Unit,
+    onFollowUpClick: (String) -> Unit,
     onStopAll: () -> Unit,
     onCopy: (String, String) -> Unit,
     onToggleSpeak: (String, String) -> Unit,
@@ -1115,6 +1183,7 @@ private fun StudioMainPane(
                     onModeChange = onModeChange,
                     onDraftChange = onDraftChange,
                     onPickPhoto = onPickPhoto,
+                    onTakePhoto = onTakePhoto,
                     onPickFiles = onPickFiles,
                     onRemoveImage = onRemoveImage,
                     onRemoveFiles = onRemoveFiles,
@@ -1125,6 +1194,8 @@ private fun StudioMainPane(
                     onStopAll = onStopAll,
                     liveWebEnabled = state.liveWebEnabled,
                     onToggleLiveWeb = onToggleLiveWeb,
+                    voiceLoopEnabled = state.voiceLoopEnabled,
+                    onToggleVoiceLoop = onToggleVoiceLoop,
                     responseSpeed = state.settings.responseSpeed,
                     onCycleResponseSpeed = onCycleResponseSpeed,
                     modifier = Modifier.widthIn(max = 768.dp)
@@ -1185,6 +1256,9 @@ private fun StudioMainPane(
                             isCopied = copiedMessageId == msg.id,
                             isSpeaking = state.speakingId == msg.id,
                             isAppExpanded = msg.id in state.expandedApps,
+                            phoneAction = state.phoneActionsByMessageId[msg.id],
+                            suggestions = state.suggestionsByMessageId[msg.id].orEmpty(),
+                            onFollowUpClick = onFollowUpClick,
                             onCopy = { text -> onCopy(msg.id, text) },
                             onToggleSpeak = { onToggleSpeak(msg.id, msg.content) },
                             onEdit = { onEdit(msg, index) },

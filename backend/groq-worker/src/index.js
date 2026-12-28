@@ -415,6 +415,154 @@ async function githubCreatePull(request, env) {
   }
 }
 
+async function githubWorkflowRuns(request, env, url) {
+  try {
+    await requireConnectorPermission(request, env, "github", "read");
+    const record = await githubRecord(request, env);
+    let owner = url.searchParams.get("owner") || "";
+    let repo = url.searchParams.get("repo") || "";
+    if ((!owner || !repo) && url.pathname.startsWith("/github/repos/")) {
+      const parts = url.pathname.split("/");
+      owner = parts[3] || owner;
+      repo = parts[4] || repo;
+    }
+    owner = String(owner).trim();
+    repo = String(repo).trim();
+    const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "5", 10) || 5, 1), 10);
+    if (!owner || !repo) throw { status: 400, message: "owner and repo are required." };
+    const data = await githubApi(
+      record,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${limit}`
+    );
+    const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs.slice(0, limit) : [];
+    const enriched = await Promise.all(runs.map(async (run) => {
+      let failedStep = null;
+      if (run.conclusion === "failure") {
+        try {
+          const jobsData = await githubApi(
+            record,
+            `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${run.id}/jobs?per_page=20`
+          );
+          const jobs = Array.isArray(jobsData.jobs) ? jobsData.jobs : [];
+          for (const job of jobs) {
+            if (job.conclusion === "failure") {
+              const badStep = (job.steps || []).find(s => s.conclusion === "failure");
+              failedStep = badStep ? `${job.name} → ${badStep.name}` : job.name;
+              break;
+            }
+          }
+        } catch {}
+      }
+      return {
+        id: run.id,
+        name: run.name || "Workflow",
+        status: run.status || "",
+        conclusion: run.conclusion || null,
+        branch: run.head_branch || "",
+        event: run.event || "",
+        html_url: run.html_url || "",
+        created_at: run.created_at || "",
+        failed_step: failedStep
+      };
+    }));
+    return json({ runs: enriched });
+  } catch (error) {
+    return json({ error: error.message || "Could not load GitHub Actions runs." }, error.status || 502);
+  }
+}
+
+async function githubWorkflows(request, env, url) {
+  try {
+    await requireConnectorPermission(request, env, "github", "read");
+    const record = await githubRecord(request, env);
+    const owner = String(url.searchParams.get("owner") || "").trim();
+    const repo = String(url.searchParams.get("repo") || "").trim();
+    if (!owner || !repo) throw { status: 400, message: "owner and repo are required." };
+    const data = await githubApi(
+      record,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows?per_page=50`
+    );
+    const list = Array.isArray(data.workflows) ? data.workflows : [];
+    return json({
+      workflows: list.map(wf => ({
+        id: wf.id,
+        name: wf.name || wf.path || "Workflow",
+        path: wf.path || "",
+        state: wf.state || ""
+      }))
+    });
+  } catch (error) {
+    return json({ error: error.message || "Could not list GitHub workflows." }, error.status || 502);
+  }
+}
+
+async function githubDispatchWorkflow(request, env) {
+  try {
+    await requireConnectorPermission(request, env, "github", "write");
+    const record = await githubRecord(request, env);
+    const body = await githubJsonBody(request);
+    const owner = String(body.owner || "").trim();
+    const repo = String(body.repo || "").trim();
+    const workflow = String(body.workflow || "").trim();
+    const ref = String(body.ref || "").trim();
+    if (!owner || !repo || !workflow || !ref) {
+      throw { status: 400, message: "owner, repo, workflow, and ref are required." };
+    }
+    if (!/^[A-Za-z0-9._\/-]+$/.test(ref)) {
+      throw { status: 400, message: "Invalid branch or ref name." };
+    }
+    await githubApi(
+      record,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ref })
+      }
+    );
+    return json({ dispatched: true, workflow, ref });
+  } catch (error) {
+    return json({ error: error.message || "Could not trigger GitHub Actions build." }, error.status || 502);
+  }
+}
+
+async function githubLatestRelease(request, env, url) {
+  try {
+    await requireConnectorPermission(request, env, "github", "read");
+    const record = await githubRecord(request, env);
+    const owner = String(url.searchParams.get("owner") || "").trim();
+    const repo = String(url.searchParams.get("repo") || "").trim();
+    if (!owner || !repo) throw { status: 400, message: "owner and repo are required." };
+    let data;
+    try {
+      data = await githubApi(
+        record,
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`
+      );
+    } catch (err) {
+      if (err && err.status === 404) return json({ release: null });
+      throw err;
+    }
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    return json({
+      release: {
+        tag_name: data.tag_name || "",
+        name: data.name || data.tag_name || "Latest release",
+        html_url: data.html_url || "",
+        published_at: data.published_at || "",
+        assets: assets.map(a => ({
+          name: a.name || "",
+          size: a.size || 0,
+          download_url: a.browser_download_url || "",
+          content_type: a.content_type || ""
+        }))
+      }
+    });
+  } catch (error) {
+    return json({ error: error.message || "Could not load latest release." }, error.status || 502);
+  }
+}
+
 
 
 async function googleDriveStart(request, env) {
@@ -1133,6 +1281,13 @@ export default {
     if (url.pathname === "/connect/github/status" && request.method === "GET") return githubStatus(request, env);
     if (url.pathname === "/connect/github/disconnect" && request.method === "POST") return githubDisconnect(request, env);
     if ((url.pathname === "/github/repos" || url.pathname === "/v1/github/repos") && request.method === "GET") return githubRepositories(request, env);
+    if (url.pathname === "/v1/github/runs" && request.method === "GET") return githubWorkflowRuns(request, env, url);
+    if (url.pathname === "/v1/github/workflows" && request.method === "GET") return githubWorkflows(request, env, url);
+    if (url.pathname === "/v1/github/dispatch" && request.method === "POST") return githubDispatchWorkflow(request, env);
+    if (url.pathname === "/v1/github/releases/latest" && request.method === "GET") return githubLatestRelease(request, env, url);
+    if (request.method === "GET" && url.pathname.startsWith("/github/repos/") && url.pathname.endsWith("/actions/runs")) {
+      return githubWorkflowRuns(request, env, url);
+    }
     if ((url.pathname === "/github/repos/write" || url.pathname === "/v1/github/file") && request.method === "PUT") return githubWriteFile(request, env);
     if ((url.pathname === "/github/repos/branch" || url.pathname === "/v1/github/branches") && request.method === "POST") return githubCreateBranch(request, env);
     if ((url.pathname === "/github/repos/pull" || url.pathname === "/v1/github/pulls") && request.method === "POST") return githubCreatePull(request, env);

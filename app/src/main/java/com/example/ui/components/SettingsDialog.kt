@@ -468,7 +468,7 @@ fun SettingsDialog(
                             color = palette.foreground
                         )
                         Text(
-                            text = stringResource(R.string.memory_section_helper),
+                            text = stringResource(R.string.memory_section_helper_cloud),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.muted
                         )

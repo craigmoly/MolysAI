@@ -173,4 +173,25 @@
     <string name="memory_empty">No saved memories yet.</string>
     <string name="memory_notice_dismiss">Dismiss memory notice</string>
     <string name="open_in_google_maps">Open in Google Maps</string>
+    <string name="take_photo">Take photo</string>
+    <string name="camera_permission_denied">Camera access was blocked. Allow it in Android Settings, or pick a photo instead.</string>
+    <string name="camera_unavailable">Could not open the camera on this device.</string>
+    <string name="hands_free_label">Hands-free</string>
+    <string name="hands_free_desc">Automatically listen again after MolysAI finishes speaking</string>
+    <string name="pinned_chats_header">Pinned</string>
+    <string name="recent_chats_header">Recent</string>
+    <string name="pin_chat">Pin %1$s</string>
+    <string name="unpin_chat">Unpin %1$s</string>
+    <string name="memory_section_helper_cloud">MolysAI remembers useful facts you share across chats and syncs them privately to your Google account.</string>
+    <string name="github_browser_build_tab">Build</string>
+    <string name="github_build_card_title">Cloud APK Build</string>
+    <string name="github_build_refresh">Refresh builds</string>
+    <string name="github_build_start_apk">Build APK now</string>
+    <string name="github_build_enable_to_run">Enable GitHub changes to build</string>
+    <string name="github_build_no_workflow_desc">This repo doesn’t have a GitHub Actions APK workflow yet. Add one in one tap to build directly inside MolysAI.</string>
+    <string name="github_build_add_workflow">Add Android APK workflow</string>
+    <string name="github_build_enable_to_setup">Enable GitHub changes to add workflow</string>
+    <string name="github_build_recent_runs">Recent builds</string>
+    <string name="github_build_worker_update_needed">Deploy the updated backend/groq-worker/src/index.js to Cloudflare Workers to trigger builds and list APKs inside MolysAI.</string>
+    <string name="github_build_open_actions">Open GitHub Actions</string>
 </resources>

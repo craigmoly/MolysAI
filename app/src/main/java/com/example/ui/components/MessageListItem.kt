@@ -27,15 +27,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +65,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.ai.MolysAiRepository
 import com.example.connectors.MapsDirectionsHelper
+import com.example.connectors.PhoneActionsHelper
 import com.example.model.ChatMessage
 import com.example.ui.theme.LocalMolysPalette
 
@@ -69,6 +76,9 @@ fun MessageListItem(
     isCopied: Boolean,
     isSpeaking: Boolean,
     isAppExpanded: Boolean,
+    phoneAction: PhoneActionsHelper.PhoneAction? = null,
+    suggestions: List<String> = emptyList(),
+    onFollowUpClick: (String) -> Unit = {},
     onCopy: (String) -> Unit,
     onToggleSpeak: () -> Unit,
     onEdit: () -> Unit,
@@ -367,6 +377,92 @@ fun MessageListItem(
                                     )
                                     Text(
                                         text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (phoneAction != null) {
+                    val context = LocalContext.current
+                    val actionIcon = when (phoneAction) {
+                        is PhoneActionsHelper.PhoneAction.SetTimer -> Icons.Outlined.Timer
+                        is PhoneActionsHelper.PhoneAction.SetAlarm -> Icons.Outlined.Alarm
+                        is PhoneActionsHelper.PhoneAction.AddCalendarEvent -> Icons.Outlined.CalendarToday
+                        is PhoneActionsHelper.PhoneAction.DraftEmail -> Icons.Outlined.Email
+                        is PhoneActionsHelper.PhoneAction.DraftText -> Icons.Outlined.Sms
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = palette.accent.copy(alpha = 0.16f),
+                        contentColor = palette.accent,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { PhoneActionsHelper.launch(context, phoneAction) }
+                            .testTag("phone_action_chip_${message.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = actionIcon,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = phoneAction.chipLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (isLast && suggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        suggestions.forEachIndexed { idx, prompt ->
+                            Surface(
+                                color = palette.card,
+                                contentColor = palette.foreground,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, palette.line),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onFollowUpClick(prompt) }
+                                    .testTag("follow_up_chip_$idx")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = prompt,
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1
                                     )

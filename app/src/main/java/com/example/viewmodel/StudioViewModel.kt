@@ -17,6 +17,7 @@ import com.example.connectors.GitHubConnectorRepository
 import com.example.connectors.LiveWebRepository
 import com.example.connectors.MapsDirectionsHelper
 import com.example.connectors.PersonalConnectRepository
+import com.example.connectors.PhoneActionsHelper
 import com.example.data.ChatBackupManager
 import com.example.data.ChatRepository
 import com.example.data.FileAttachmentReader
@@ -91,7 +92,10 @@ data class StudioUiState(
     val cloudflareConfigured: Boolean = false,
     val liveWebEnabled: Boolean = false,
     val memories: List<MemoryItem> = emptyList(),
-    val memoryNotice: String? = null
+    val memoryNotice: String? = null,
+    val voiceLoopEnabled: Boolean = false,
+    val suggestionsByMessageId: Map<String, List<String>> = emptyMap(),
+    val phoneActionsByMessageId: Map<String, PhoneActionsHelper.PhoneAction> = emptyMap()
 )
 
 class StudioViewModel(
@@ -132,12 +136,15 @@ class StudioViewModel(
         val fullscreenAppHtml: String? = null,
         val fullscreenImageUrl: String? = null,
         val optimisticThread: ChatThread? = null,
-        val memoryNotice: String? = null
+        val memoryNotice: String? = null,
+        val voiceLoopEnabled: Boolean = false,
+        val suggestionsByMessageId: Map<String, List<String>> = emptyMap(),
+        val phoneActionsByMessageId: Map<String, PhoneActionsHelper.PhoneAction> = emptyMap()
     )
 
     private val draftFlow = MutableStateFlow(DraftState())
 
-    private val voiceController = VoiceController(
+    private val voiceController: VoiceController = VoiceController(
         context = app,
         onPartialText = { partial ->
             val before = draftBeforeVoice.trim()
@@ -167,6 +174,22 @@ class StudioViewModel(
         },
         onSpeakingIdChanged = { id ->
             draftFlow.update { it.copy(speakingId = id) }
+        },
+        onSpeakingComplete = {
+            viewModelScope.launch {
+                delay(400L)
+                val current = uiState.value
+                if (current.voiceLoopEnabled &&
+                    current.mode == ChatMode.VOICE &&
+                    !current.busy &&
+                    !current.listening &&
+                    !current.attaching &&
+                    voiceController.isRecognitionAvailable()
+                ) {
+                    draftBeforeVoice = current.draft
+                    voiceController.startListening()
+                }
+            }
         }
     )
 
@@ -177,6 +200,23 @@ class StudioViewModel(
                 Log.e(TAG, "Failed to ensure user profile in Firestore", error)
             }
             migratePreAuthLocalDataIfNeeded()
+            launch {
+                cloudRepo.observeMemories(currentUserId).collect { remoteMemories ->
+                    if (remoteMemories.isNotEmpty()) {
+                        val merged = localSettingsRepo.mergeMemories(remoteMemories)
+                        val remoteIds = remoteMemories.map { it.id }.toSet()
+                        val localOnly = merged.filter { it.id !in remoteIds }
+                        if (localOnly.isNotEmpty()) {
+                            cloudRepo.upsertMemories(currentUserId, localOnly)
+                        }
+                    } else {
+                        val localExisting = localSettingsRepo.memories.firstOrNull().orEmpty()
+                        if (localExisting.isNotEmpty()) {
+                            cloudRepo.upsertMemories(currentUserId, localExisting)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -216,7 +256,8 @@ class StudioViewModel(
         val liveWebEnabled: Boolean,
         val customInstructions: String,
         val memoryEnabled: Boolean,
-        val memories: List<MemoryItem>
+        val memories: List<MemoryItem>,
+        val pinnedThreadIds: Set<String>
     )
 
     private val localPrefsFlow = combine(
@@ -233,15 +274,17 @@ class StudioViewModel(
             localSettingsRepo.memories
         ) { customInstructions, memoryEnabled, memories ->
             Triple(customInstructions, memoryEnabled, memories)
-        }
-    ) { left, right ->
+        },
+        localSettingsRepo.pinnedThreadIds
+    ) { left, right, pinnedIds ->
         LocalPrefs(
             aiProvider = left.first,
             responseSpeed = left.second,
             liveWebEnabled = left.third,
             customInstructions = right.first,
             memoryEnabled = right.second,
-            memories = right.third
+            memories = right.third,
+            pinnedThreadIds = pinnedIds
         )
     }
 
@@ -250,7 +293,10 @@ class StudioViewModel(
         profileFlow,
         localPrefsFlow,
         draftFlow
-    ) { threads, profile, prefs, local ->
+    ) { rawThreads, profile, prefs, local ->
+        val threads = rawThreads
+            .map { thread -> thread.copy(pinned = thread.id in prefs.pinnedThreadIds) }
+            .sortedWith(compareByDescending<ChatThread> { it.pinned }.thenByDescending { it.updatedAt })
         val profileActiveId = profile?.activeThreadId?.takeIf { it.isNotBlank() }
         val resolvedActive = threads.firstOrNull { it.id == profileActiveId }
         // Keep a newly submitted turn visible immediately while Firestore syncs.
@@ -310,7 +356,10 @@ class StudioViewModel(
             cloudflareConfigured = aiRepo.isCloudflareConfigured(),
             liveWebEnabled = prefs.liveWebEnabled,
             memories = prefs.memories,
-            memoryNotice = local.memoryNotice
+            memoryNotice = local.memoryNotice,
+            voiceLoopEnabled = local.voiceLoopEnabled,
+            suggestionsByMessageId = local.suggestionsByMessageId,
+            phoneActionsByMessageId = local.phoneActionsByMessageId
         )
     }.stateIn(
         scope = viewModelScope,
@@ -362,7 +411,42 @@ class StudioViewModel(
     }
 
     fun setMode(mode: ChatMode) {
-        draftFlow.update { it.copy(mode = mode, error = null) }
+        draftFlow.update {
+            it.copy(
+                mode = mode,
+                error = null,
+                voiceLoopEnabled = if (mode == ChatMode.VOICE) it.voiceLoopEnabled else false
+            )
+        }
+    }
+
+    fun toggleVoiceLoop() {
+        val next = !uiState.value.voiceLoopEnabled
+        draftFlow.update {
+            it.copy(
+                voiceLoopEnabled = next,
+                mode = if (next) ChatMode.VOICE else it.mode,
+                error = null
+            )
+        }
+    }
+
+    fun togglePinThread(id: String) {
+        viewModelScope.launch {
+            localSettingsRepo.togglePinThread(id)
+        }
+    }
+
+    fun onCameraPermissionDenied() {
+        draftFlow.update {
+            it.copy(error = app.getString(R.string.camera_permission_denied))
+        }
+    }
+
+    fun onCameraUnavailable() {
+        draftFlow.update {
+            it.copy(error = app.getString(R.string.camera_unavailable))
+        }
     }
 
     fun setDraft(value: String) {
@@ -481,6 +565,7 @@ class StudioViewModel(
             cloudRepo.deleteThread(currentUserId, id).onFailure { error ->
                 draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
             }
+            localSettingsRepo.removePinnedThread(id)
         }
     }
 
@@ -594,7 +679,12 @@ class StudioViewModel(
     fun cancelVoice() {
         voiceController.cancelListening()
         draftFlow.update {
-            it.copy(listening = false, draft = draftBeforeVoice, draftRevision = it.draftRevision + 1)
+            it.copy(
+                listening = false,
+                voiceLoopEnabled = false,
+                draft = draftBeforeVoice,
+                draftRevision = it.draftRevision + 1
+            )
         }
     }
 
@@ -882,7 +972,31 @@ class StudioViewModel(
                 ""
             }
 
-            val modelText = listOf(content, brief, attachedText, mapsContextSection, githubContextSection, webReferenceSection)
+            val phoneAction = if (runMode != ChatMode.APP && directionsRequest == null) {
+                PhoneActionsHelper.parseActionRequest(content)
+            } else {
+                null
+            }
+            val phoneActionContextSection = if (phoneAction != null) {
+                val launched = PhoneActionsHelper.launch(app, phoneAction)
+                if (launched) {
+                    "[Action already completed: MolysAI just opened the phone app for ${phoneAction.summary}. Confirm briefly and note the user can also tap the button below to open it again.]"
+                } else {
+                    "[Action note: Could not automatically launch the phone app for ${phoneAction.summary}. Provide a brief helpful response and mention the user can tap the button below.]"
+                }
+            } else {
+                ""
+            }
+
+            val modelText = listOf(
+                content,
+                brief,
+                attachedText,
+                mapsContextSection,
+                phoneActionContextSection,
+                githubContextSection,
+                webReferenceSection
+            )
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
 
@@ -934,7 +1048,17 @@ class StudioViewModel(
                 updatedAt = System.currentTimeMillis(),
                 messages = seeded.messages + reply
             )
-            draftFlow.update { it.copy(optimisticThread = completedThread, error = null) }
+            draftFlow.update { current ->
+                current.copy(
+                    optimisticThread = completedThread,
+                    error = null,
+                    phoneActionsByMessageId = if (phoneAction != null) {
+                        current.phoneActionsByMessageId + (replyId to phoneAction)
+                    } else {
+                        current.phoneActionsByMessageId
+                    }
+                )
+            }
             initialSyncJob.cancelAndJoin()
             cloudRepo.saveThread(currentUserId, completedThread).onFailure { error ->
                 draftFlow.update {
@@ -945,8 +1069,19 @@ class StudioViewModel(
                 Log.w(TAG, "Failed setting activeThreadId after reply", error)
             }
 
-            if ((fromVoice || uiState.value.settings.speakReplies) && reply.content.isNotBlank()) {
+            val shouldSpeak = fromVoice || uiState.value.voiceLoopEnabled || uiState.value.settings.speakReplies
+            if (shouldSpeak && reply.content.isNotBlank()) {
                 voiceController.speak(replyId, reply.content, uiState.value.settings.voice)
+            }
+            if (runMode != ChatMode.APP && content.isNotBlank() && reply.content.isNotBlank()) {
+                viewModelScope.launch {
+                    val suggestions = aiRepo.generateFollowUpSuggestions(content, reply.content)
+                    if (suggestions.isNotEmpty()) {
+                        draftFlow.update { current ->
+                            current.copy(suggestionsByMessageId = current.suggestionsByMessageId + (replyId to suggestions))
+                        }
+                    }
+                }
             }
             if (memoryEnabled && runMode != ChatMode.APP && content.isNotBlank()) {
                 val snapshot = activeMemories
@@ -955,6 +1090,7 @@ class StudioViewModel(
                     if (extracted.isNotEmpty()) {
                         val added = localSettingsRepo.addMemories(extracted)
                         if (added.isNotEmpty()) {
+                            cloudRepo.upsertMemories(currentUserId, added)
                             val label = if (added.size == 1) {
                                 "Saved to memory: ${added.first().text}"
                             } else {
@@ -1069,19 +1205,24 @@ class StudioViewModel(
 
     fun addMemory(text: String) {
         viewModelScope.launch {
-            localSettingsRepo.addMemories(listOf(text))
+            val added = localSettingsRepo.addMemories(listOf(text))
+            if (added.isNotEmpty()) {
+                cloudRepo.upsertMemories(currentUserId, added)
+            }
         }
     }
 
     fun removeMemory(id: String) {
         viewModelScope.launch {
             localSettingsRepo.removeMemory(id)
+            cloudRepo.deleteMemory(currentUserId, id)
         }
     }
 
     fun clearMemories() {
         viewModelScope.launch {
             localSettingsRepo.clearMemories()
+            cloudRepo.clearMemories(currentUserId)
         }
     }
 
@@ -1143,6 +1284,7 @@ class StudioViewModel(
             cloudRepo.clearAll(currentUserId).onFailure { error ->
                 draftFlow.update { it.copy(error = error.localizedMessage ?: app.getString(R.string.cloud_sync_error)) }
             }
+            localSettingsRepo.clearPinnedThreads()
             withContext(Dispatchers.IO) {
                 File(app.filesDir, "generated_images").deleteRecursively()
             }

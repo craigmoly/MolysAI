@@ -48,7 +48,17 @@ service cloud.firestore {
              data.title is string &&
              data.title.size() >= 1 && data.title.size() <= 120 &&
              data.clientUpdatedAt is int &&
-             data.clientUpdatedAt >= 0;
+             data.clientUpdatedAt >= 0 &&
+             (!('pinned' in data) || data.pinned is bool);
+    }
+
+    function isValidMemory(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.text is string &&
+             data.text.size() >= 3 && data.text.size() <= 240 &&
+             data.clientCreatedAt is int &&
+             data.clientCreatedAt >= 0;
     }
 
     function isValidMessage(data) {
@@ -111,7 +121,7 @@ service cloud.firestore {
                          isValidId(threadId) &&
                          incoming().userId == request.auth.uid &&
                          incoming().keys().hasAll(['userId', 'title', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'title', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'pinned', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
                          incoming().createdAt is timestamp &&
                          incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp &&
@@ -125,7 +135,7 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp &&
                          incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'clientUpdatedAt', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pinned', 'clientUpdatedAt', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(threadId);
       }
@@ -171,6 +181,33 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      match /memories/{memoryId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(memoryId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'text', 'clientCreatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'text', 'clientCreatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidMemory(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         isValidMemory(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['text', 'clientCreatedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
       }
     }
   }

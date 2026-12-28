@@ -5,6 +5,7 @@ import com.example.R
 import com.example.model.AppSettings
 import com.example.model.ChatMessage
 import com.example.model.ChatThread
+import com.example.model.MemoryItem
 import com.example.model.VoiceOption
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -514,6 +515,114 @@ class FirestoreStudioRepository(
             current.imageDropped != norm.imageDropped ||
             current.failed != norm.failed ||
             current.sources != norm.sources.take(8).map { it.take(2048) }
+    }
+
+    fun observeMemories(userId: String): Flow<List<MemoryItem>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val colRef = db.collection("users").document(uid)
+            .collection("memories")
+            .orderBy("clientCreatedAt", Query.Direction.DESCENDING)
+        emitAll(
+            colRef.snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        val text = doc.getString("text")?.trim()?.takeIf { it.length >= 3 } ?: return@mapNotNull null
+                        val createdAt = doc.getLong("clientCreatedAt") ?: 0L
+                        MemoryItem(id = doc.id, text = text, createdAt = createdAt)
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        // Cloud rules for memories may not be deployed yet; keep local DataStore active.
+                        emit(emptyList())
+                        return@catch
+                    }
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, "users/$uid/memories")
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun upsertMemories(userId: String, items: List<MemoryItem>): Result<Unit> {
+        if (items.isEmpty()) return Result.success(Unit)
+        val basePath = "users/$userId/memories"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val colRef = db.collection("users").document(uid).collection("memories")
+            val ops = items.take(50).map { item ->
+                val safeId = sanitizeId(item.id)
+                val payload = mapOf(
+                    "userId" to uid,
+                    "text" to item.text.trim().take(240),
+                    "clientCreatedAt" to maxOf(0L, item.createdAt),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                val docRef = colRef.document(safeId)
+                val op: (com.google.firebase.firestore.WriteBatch) -> Unit = { batch ->
+                    batch.set(docRef, payload)
+                }
+                op
+            }
+            commitOpsInChunks(ops)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ((e as? FirebaseFirestoreException)?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                handleFirestoreError(e, OperationType.WRITE, basePath)
+            }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMemory(userId: String, memoryId: String): Result<Unit> {
+        val safeId = sanitizeId(memoryId)
+        val path = "users/$userId/memories/$safeId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            db.collection("users").document(uid).collection("memories").document(safeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ((e as? FirebaseFirestoreException)?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                handleFirestoreError(e, OperationType.DELETE, path)
+            }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearMemories(userId: String): Result<Unit> {
+        val basePath = "users/$userId/memories"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val docs = db.collection("users").document(uid).collection("memories").get().await()
+            val ops = docs.documents.map { doc ->
+                val op: (com.google.firebase.firestore.WriteBatch) -> Unit = { batch -> batch.delete(doc.reference) }
+                op
+            }
+            commitOpsInChunks(ops)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ((e as? FirebaseFirestoreException)?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                handleFirestoreError(e, OperationType.DELETE, basePath)
+            }
+            Result.failure(e)
+        }
     }
 
     companion object {

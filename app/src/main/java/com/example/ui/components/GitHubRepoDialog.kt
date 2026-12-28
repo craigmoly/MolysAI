@@ -78,10 +78,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.connectors.GitHubBuildWorkflowTemplate
 import com.example.connectors.GitHubConnectorRepository
 import com.example.connectors.GitHubContentResult
 import com.example.connectors.GitHubEntry
 import com.example.connectors.GitHubRepository
+import com.example.connectors.GitHubWorkflow
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMolysPalette
 import kotlinx.coroutines.launch
@@ -109,11 +111,17 @@ private sealed interface PendingGitHubMutation {
         val title: String,
         val body: String
     ) : PendingGitHubMutation
+
+    data class TriggerBuild(
+        val repo: GitHubRepository,
+        val workflow: GitHubWorkflow,
+        val ref: String
+    ) : PendingGitHubMutation
 }
 
 private enum class GitHubDraftSheet { BRANCH, COMMIT, PR }
 
-private enum class GitHubRepoTab { BROWSE, FILE }
+private enum class GitHubRepoTab { BROWSE, FILE, BUILD }
 
 @Composable
 fun GitHubRepoDialog(
@@ -138,6 +146,7 @@ fun GitHubRepoDialog(
     var dirEntries by remember { mutableStateOf<List<GitHubEntry>>(emptyList()) }
     var loadingDir by remember { mutableStateOf(false) }
     var dirRefreshTrigger by remember { mutableIntStateOf(0) }
+    var buildRefreshTrigger by remember { mutableIntStateOf(0) }
 
     var branchField by remember { mutableStateOf(TextFieldValue("")) }
     var pathField by remember { mutableStateOf(TextFieldValue("")) }
@@ -208,7 +217,7 @@ fun GitHubRepoDialog(
     ) {
         BackHandler {
             when {
-                selectedRepo != null && repoTab == GitHubRepoTab.FILE -> {
+                selectedRepo != null && (repoTab == GitHubRepoTab.FILE || repoTab == GitHubRepoTab.BUILD) -> {
                     repoTab = GitHubRepoTab.BROWSE
                 }
                 selectedRepo != null && currentDirPath.isNotEmpty() -> {
@@ -244,7 +253,7 @@ fun GitHubRepoDialog(
                         IconButton(
                             onClick = {
                                 when {
-                                    repoTab == GitHubRepoTab.FILE -> repoTab = GitHubRepoTab.BROWSE
+                                    repoTab == GitHubRepoTab.FILE || repoTab == GitHubRepoTab.BUILD -> repoTab = GitHubRepoTab.BROWSE
                                     currentDirPath.isNotEmpty() -> currentDirPath = currentDirPath.substringBeforeLast('/', "")
                                     else -> {
                                         selectedRepo = null
@@ -283,10 +292,14 @@ fun GitHubRepoDialog(
                             )
                         }
                     }
-                    if (canRead && (selectedRepo == null || repoTab == GitHubRepoTab.BROWSE)) {
+                    if (canRead && (selectedRepo == null || repoTab == GitHubRepoTab.BROWSE || repoTab == GitHubRepoTab.BUILD)) {
                         IconButton(
                             onClick = {
-                                if (selectedRepo == null) refreshTrigger++ else dirRefreshTrigger++
+                                when {
+                                    selectedRepo == null -> refreshTrigger++
+                                    repoTab == GitHubRepoTab.BUILD -> buildRefreshTrigger++
+                                    else -> dirRefreshTrigger++
+                                }
                             },
                             enabled = !loadingRepos && !loadingDir && !busy,
                             modifier = Modifier
@@ -484,10 +497,10 @@ fun GitHubRepoDialog(
                         ) {
                             GitHubRepoTab.entries.forEach { tab ->
                                 val selected = repoTab == tab
-                                val label = if (tab == GitHubRepoTab.BROWSE) {
-                                    stringResource(R.string.github_browser_browse_tab)
-                                } else {
-                                    stringResource(R.string.github_browser_file_tab)
+                                val label = when (tab) {
+                                    GitHubRepoTab.BROWSE -> stringResource(R.string.github_browser_browse_tab)
+                                    GitHubRepoTab.FILE -> stringResource(R.string.github_browser_file_tab)
+                                    GitHubRepoTab.BUILD -> stringResource(R.string.github_browser_build_tab)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -508,7 +521,8 @@ fun GitHubRepoDialog(
                             }
                         }
 
-                        if (repoTab == GitHubRepoTab.BROWSE) {
+                        when (repoTab) {
+                            GitHubRepoTab.BROWSE -> {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -629,7 +643,8 @@ fun GitHubRepoDialog(
                                     }
                                 }
                             }
-                        } else {
+                            }
+                            GitHubRepoTab.FILE -> {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -782,8 +797,37 @@ fun GitHubRepoDialog(
                                     }
                                 )
                             }
+                            }
+                            GitHubRepoTab.BUILD -> {
+                                GitHubBuildTab(
+                                    repo = repo,
+                                    branch = branchField.text,
+                                    repository = repository,
+                                    canWrite = canWrite,
+                                    onRequestEnableWrite = onEnableWrite?.let { { confirmEnableWrite = true } },
+                                    onRequestSetupWorkflow = {
+                                        val targetBranch = branchField.text.trim().ifBlank { repo.defaultBranch.ifBlank { "main" } }
+                                        pendingMutation = PendingGitHubMutation.CommitFile(
+                                            repo = repo,
+                                            branch = targetBranch,
+                                            path = GitHubBuildWorkflowTemplate.WORKFLOW_PATH,
+                                            message = "Add Android APK GitHub Actions workflow",
+                                            content = GitHubBuildWorkflowTemplate.YAML_CONTENT,
+                                            sha = null
+                                        )
+                                    },
+                                    onRequestTriggerBuild = { workflow, ref ->
+                                        pendingMutation = PendingGitHubMutation.TriggerBuild(repo, workflow, ref)
+                                    },
+                                    refreshSignal = buildRefreshTrigger,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                )
+                            }
                         }
 
+                        if (repoTab != GitHubRepoTab.BUILD) {
                         if (canWrite) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -873,6 +917,7 @@ fun GitHubRepoDialog(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -886,7 +931,7 @@ fun GitHubRepoDialog(
             title = { Text("Enable GitHub changes?", color = palette.foreground) },
             text = {
                 Text(
-                    "Allow MolysAI to create branches, commit files, and open pull requests on your connected GitHub account. Every individual change will still ask for your confirmation first.",
+                    "Allow MolysAI to create branches, commit files, open pull requests, and trigger GitHub Actions builds on your connected GitHub account. Every individual change will still ask for your confirmation first.",
                     color = palette.muted
                 )
             },
@@ -977,6 +1022,9 @@ fun GitHubRepoDialog(
             is PendingGitHubMutation.OpenPullRequest ->
                 "Confirm pull request" to
                     "Open pull request '${mutation.title}' in ${mutation.repo.fullName}?\n\n${mutation.head} → ${mutation.base}"
+            is PendingGitHubMutation.TriggerBuild ->
+                "Confirm APK build" to
+                    "Trigger workflow '${mutation.workflow.name}' on branch '${mutation.ref}' in ${mutation.repo.fullName}?"
         }
         AlertDialog(
             onDismissRequest = { pendingMutation = null },
@@ -1023,6 +1071,11 @@ fun GitHubRepoDialog(
                                         )
                                         loadedPath = mutation.path
                                         loadedSha = nextSha
+                                        if (mutation.path.equals(GitHubBuildWorkflowTemplate.WORKFLOW_PATH, ignoreCase = true) ||
+                                            mutation.path.startsWith(".github/workflows/", ignoreCase = true)
+                                        ) {
+                                            buildRefreshTrigger++
+                                        }
                                         statusMessage = "Committed ${mutation.path} (${nextSha.take(7)})."
                                     }
                                     is PendingGitHubMutation.OpenPullRequest -> {
@@ -1036,6 +1089,19 @@ fun GitHubRepoDialog(
                                         )
                                         lastPrUrl = prUrl
                                         statusMessage = "Pull request created: $prUrl"
+                                    }
+                                    is PendingGitHubMutation.TriggerBuild -> {
+                                        val wfRef = mutation.workflow.path.substringAfterLast('/').ifBlank {
+                                            mutation.workflow.id.toString()
+                                        }
+                                        repository.dispatchWorkflow(
+                                            owner = mutation.repo.owner,
+                                            repo = mutation.repo.name,
+                                            workflow = wfRef,
+                                            ref = mutation.ref
+                                        )
+                                        buildRefreshTrigger++
+                                        statusMessage = "Build triggered on '${mutation.ref}'. Refresh in a few seconds to track progress."
                                     }
                                 }
                             } catch (e: Exception) {

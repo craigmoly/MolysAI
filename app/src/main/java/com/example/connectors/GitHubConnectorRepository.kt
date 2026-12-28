@@ -53,6 +53,42 @@ sealed interface GitHubContentResult {
     data class Other(val type: String, val path: String) : GitHubContentResult
 }
 
+data class GitHubWorkflowRun(
+    val id: Long,
+    val name: String,
+    val status: String,
+    val conclusion: String?,
+    val branch: String,
+    val event: String,
+    val htmlUrl: String,
+    val createdAt: String,
+    val failedStep: String? = null
+)
+
+data class GitHubWorkflow(
+    val id: Long,
+    val name: String,
+    val path: String,
+    val state: String
+)
+
+data class GitHubReleaseAsset(
+    val name: String,
+    val size: Long,
+    val downloadUrl: String,
+    val contentType: String
+) {
+    val isApk: Boolean get() = name.endsWith(".apk", ignoreCase = true)
+}
+
+data class GitHubLatestRelease(
+    val tagName: String,
+    val name: String,
+    val htmlUrl: String,
+    val publishedAt: String,
+    val assets: List<GitHubReleaseAsset>
+)
+
 class GitHubConnectorRepository {
     private val baseUrl: String
         get() = BuildConfig.MOLYSAI_API_BASE_URL.trim().trimEnd('/')
@@ -270,5 +306,88 @@ class GitHubConnectorRepository {
         ).jsonObject
         return response["url"]?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException("GitHub did not return the pull request URL.")
+    }
+
+    suspend fun workflowRuns(owner: String, repo: String, limit: Int = 5): List<GitHubWorkflowRun> {
+        val safeLimit = limit.coerceIn(1, 10)
+        val encodedOwner = encodeSegment(owner)
+        val encodedRepo = encodeSegment(repo)
+        val raw = requestWithFallback(
+            primaryPath = "/v1/github/runs?owner=$encodedOwner&repo=$encodedRepo&limit=$safeLimit",
+            fallbackPath = "/github/repos/$encodedOwner/$encodedRepo/actions/runs?limit=$safeLimit"
+        )
+        val response = Json.parseToJsonElement(raw).jsonObject
+        val items = response["runs"]?.jsonArray ?: response["workflow_runs"]?.jsonArray
+        return items?.mapNotNull { element ->
+            val obj = element.jsonObject
+            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            GitHubWorkflowRun(
+                id = id,
+                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Workflow" },
+                status = obj["status"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                conclusion = obj["conclusion"]?.jsonPrimitive?.contentOrNull,
+                branch = obj["branch"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["head_branch"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                event = obj["event"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                htmlUrl = obj["html_url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                createdAt = obj["created_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                failedStep = obj["failed_step"]?.jsonPrimitive?.contentOrNull
+            )
+        }.orEmpty()
+    }
+
+    suspend fun workflows(owner: String, repo: String): List<GitHubWorkflow> {
+        val encodedOwner = encodeSegment(owner)
+        val encodedRepo = encodeSegment(repo)
+        val raw = request("/v1/github/workflows?owner=$encodedOwner&repo=$encodedRepo")
+        val response = Json.parseToJsonElement(raw).jsonObject
+        val items = response["workflows"]?.jsonArray
+        return items?.mapNotNull { element ->
+            val obj = element.jsonObject
+            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            GitHubWorkflow(
+                id = id,
+                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Workflow" },
+                path = obj["path"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                state = obj["state"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+        }.orEmpty()
+    }
+
+    suspend fun dispatchWorkflow(owner: String, repo: String, workflow: String, ref: String) {
+        val payload = JSONObject()
+            .put("owner", owner)
+            .put("repo", repo)
+            .put("workflow", workflow)
+            .put("ref", ref)
+        request("/v1/github/dispatch", "POST", payload.toString())
+    }
+
+    suspend fun latestRelease(owner: String, repo: String): GitHubLatestRelease? {
+        val encodedOwner = encodeSegment(owner)
+        val encodedRepo = encodeSegment(repo)
+        val raw = request("/v1/github/releases/latest?owner=$encodedOwner&repo=$encodedRepo")
+        val response = Json.parseToJsonElement(raw).jsonObject
+        val rel = response["release"]?.let { element ->
+            if (element is kotlinx.serialization.json.JsonNull) null else element.jsonObject
+        } ?: return null
+        val assets = rel["assets"]?.jsonArray?.mapNotNull { element ->
+            val a = element.jsonObject
+            val url = a["download_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            GitHubReleaseAsset(
+                name = a["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "asset" },
+                size = a["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+                downloadUrl = url,
+                contentType = a["content_type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+        }.orEmpty()
+        return GitHubLatestRelease(
+            tagName = rel["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            name = rel["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Latest release" },
+            htmlUrl = rel["html_url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            publishedAt = rel["published_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            assets = assets
+        )
     }
 }

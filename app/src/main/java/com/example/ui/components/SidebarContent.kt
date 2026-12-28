@@ -24,8 +24,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +69,7 @@ fun SidebarContent(
     onOpenThread: (String) -> Unit,
     onNewChat: () -> Unit,
     onDeleteThread: (String) -> Unit,
+    onTogglePinThread: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
     onCloseDrawer: (() -> Unit)? = null,
     userDisplayName: String? = null,
@@ -204,52 +207,51 @@ fun SidebarContent(
                     )
                 }
             } else {
-                items(threads, key = { it.id }) { thread ->
-                    val selected = thread.id == activeId
-                    val confirming = confirmDeleteId == thread.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) palette.card else palette.background)
-                            .clickable { onOpenThread(thread.id) }
-                            .minimumInteractiveComponentSize()
-                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-                            .testTag("thread_item_${thread.id}"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                val trimmedQuery = query.trim()
+                val pinnedThreads = threads.filter { it.pinned }
+                val regularThreads = threads.filterNot { it.pinned }
+
+                if (pinnedThreads.isNotEmpty()) {
+                    item(key = "pinned_header") {
                         Text(
-                            text = thread.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.foreground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = StudioViewModel.relativeTime(thread.updatedAt),
+                            text = stringResource(R.string.pinned_chats_header),
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.faint
+                            color = palette.muted,
+                            modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp)
                         )
-                        IconButton(
-                            onClick = { onDeleteThread(thread.id) },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("delete_thread_${thread.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = if (confirming) {
-                                    "Tap again to delete ${thread.title}"
-                                } else {
-                                    "Delete ${thread.title}"
-                                },
-                                tint = if (confirming) palette.danger else palette.faint,
-                                modifier = Modifier.size(18.dp)
+                    }
+                    items(pinnedThreads, key = { "pin_${it.id}" }) { thread ->
+                        SidebarThreadRow(
+                            thread = thread,
+                            selected = thread.id == activeId,
+                            confirming = confirmDeleteId == thread.id,
+                            query = trimmedQuery,
+                            onOpen = { onOpenThread(thread.id) },
+                            onTogglePin = { onTogglePinThread(thread.id) },
+                            onDelete = { onDeleteThread(thread.id) }
+                        )
+                    }
+                    if (regularThreads.isNotEmpty()) {
+                        item(key = "recent_header") {
+                            Text(
+                                text = stringResource(R.string.recent_chats_header),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted,
+                                modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp)
                             )
                         }
                     }
+                }
+                items(regularThreads, key = { it.id }) { thread ->
+                    SidebarThreadRow(
+                        thread = thread,
+                        selected = thread.id == activeId,
+                        confirming = confirmDeleteId == thread.id,
+                        query = trimmedQuery,
+                        onOpen = { onOpenThread(thread.id) },
+                        onTogglePin = { onTogglePinThread(thread.id) },
+                        onDelete = { onDeleteThread(thread.id) }
+                    )
                 }
             }
         }
@@ -316,6 +318,110 @@ fun SidebarContent(
                 imageVector = Icons.Outlined.Settings,
                 contentDescription = stringResource(R.string.settings_title),
                 tint = palette.muted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarThreadRow(
+    thread: ChatThread,
+    selected: Boolean,
+    confirming: Boolean,
+    query: String,
+    onOpen: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = LocalMolysPalette.current
+    val matchSnippet = remember(thread.messages, thread.title, query) {
+        if (query.isBlank() || thread.title.contains(query, ignoreCase = true)) {
+            null
+        } else {
+            val qLower = query.lowercase()
+            val msg = thread.messages.firstOrNull { it.content.lowercase().contains(qLower) }?.content
+            if (msg == null) null else {
+                val idx = msg.lowercase().indexOf(qLower).coerceAtLeast(0)
+                val start = (idx - 18).coerceAtLeast(0)
+                val end = (idx + query.length + 42).coerceAtMost(msg.length)
+                val prefix = if (start > 0) "…" else ""
+                val suffix = if (end < msg.length) "…" else ""
+                "$prefix${msg.substring(start, end).replace(Regex("\\s+"), " ").trim()}$suffix"
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) palette.card else palette.background)
+            .clickable { onOpen() }
+            .minimumInteractiveComponentSize()
+            .padding(start = 12.dp, end = 0.dp, top = 4.dp, bottom = 4.dp)
+            .testTag("thread_item_${thread.id}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = thread.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = StudioViewModel.relativeTime(thread.updatedAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.faint
+                )
+            }
+            if (!matchSnippet.isNullOrBlank()) {
+                Text(
+                    text = matchSnippet,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onTogglePin,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("pin_thread_${thread.id}")
+        ) {
+            Icon(
+                imageVector = if (thread.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                contentDescription = if (thread.pinned) {
+                    stringResource(R.string.unpin_chat, thread.title)
+                } else {
+                    stringResource(R.string.pin_chat, thread.title)
+                },
+                tint = if (thread.pinned) palette.accent else palette.faint,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("delete_thread_${thread.id}")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Delete,
+                contentDescription = if (confirming) {
+                    "Tap again to delete ${thread.title}"
+                } else {
+                    "Delete ${thread.title}"
+                },
+                tint = if (confirming) palette.danger else palette.faint,
                 modifier = Modifier.size(18.dp)
             )
         }
