@@ -1,0 +1,23 @@
+services:
+  build-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: molysai-build-runner
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      BUILD_RUNNER_TOKEN: "${BUILD_RUNNER_TOKEN:?Set BUILD_RUNNER_TOKEN in .env}"
+      WORK_DIR: "/var/lib/molys-builds"
+      MAX_UPLOAD_BYTES: "104857600"
+      BUILD_TIMEOUT_MS: "1200000"
+    volumes:
+      - molys_builds:/var/lib/molys-builds
+      - gradle_cache:/var/cache/gradle
+
+volumes:
+  molys_builds:
+  gradle_cache:

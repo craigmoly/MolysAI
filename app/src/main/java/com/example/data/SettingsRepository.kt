@@ -31,6 +31,7 @@ class SettingsRepository(private val context: Context) {
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
         val MEMORIES_JSON = stringPreferencesKey("memories_json")
         val PINNED_THREAD_IDS_JSON = stringPreferencesKey("pinned_thread_ids_json")
+        val BUILD_RUNNER_URL = stringPreferencesKey("build_runner_url")
     }
 
     private val memoryJson = Json { ignoreUnknownKeys = true }
@@ -88,6 +89,10 @@ class SettingsRepository(private val context: Context) {
         val raw = prefs[Keys.PINNED_THREAD_IDS_JSON]
         if (raw.isNullOrBlank()) emptySet()
         else runCatching { memoryJson.decodeFromString<Set<String>>(raw) }.getOrDefault(emptySet())
+    }
+
+    val buildRunnerUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.BUILD_RUNNER_URL].orEmpty()
     }
 
     suspend fun updateSpeakReplies(enabled: Boolean) {
@@ -246,6 +251,17 @@ class SettingsRepository(private val context: Context) {
                 prefs.remove(Keys.APPROVED_FOLDER_URI)
             } else {
                 prefs[Keys.APPROVED_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setBuildRunnerUrl(url: String) {
+        val cleaned = url.trim().trimEnd('/')
+        context.dataStore.edit { prefs ->
+            if (cleaned.isEmpty()) {
+                prefs.remove(Keys.BUILD_RUNNER_URL)
+            } else {
+                prefs[Keys.BUILD_RUNNER_URL] = cleaned
             }
         }
     }

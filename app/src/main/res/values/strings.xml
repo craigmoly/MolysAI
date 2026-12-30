@@ -194,4 +194,21 @@
     <string name="github_build_recent_runs">Recent builds</string>
     <string name="github_build_worker_update_needed">Deploy the updated backend/groq-worker/src/index.js to Cloudflare Workers to trigger builds and list APKs inside MolysAI.</string>
     <string name="github_build_open_actions">Open GitHub Actions</string>
+    <string name="build_studio_title">Build Studio</string>
+    <string name="build_studio_subtitle">Clone locally &amp; build via your MolysAI runner</string>
+    <string name="build_studio_open_button">Open Clone &amp; Build Studio</string>
+    <string name="build_studio_section_title">Clone &amp; Build Studio</string>
+    <string name="build_studio_section_desc">Clone GitHub repos directly into MolysAI, edit files locally, and compile APKs on your own Docker build server instead of GitHub Actions.</string>
+    <string name="build_studio_tab_repos">Repos</string>
+    <string name="build_studio_tab_build">Build</string>
+    <string name="build_studio_tab_server">Server</string>
+    <string name="build_studio_clone_button">Clone locally</string>
+    <string name="build_studio_no_workspaces">No cloned repos yet. Enter a public GitHub repo above to clone it into MolysAI.</string>
+    <string name="build_studio_build_apk">Build APK</string>
+    <string name="build_studio_cancel_build">Cancel</string>
+    <string name="build_studio_download_apk">Download APK</string>
+    <string name="build_studio_open_apk">Open / Save APK</string>
+    <string name="build_studio_test_connection">Test connection</string>
+    <string name="build_studio_save_server">Save server</string>
+    <string name="build_studio_open_from_github">Build on MolysAI Server instead</string>
 </resources>

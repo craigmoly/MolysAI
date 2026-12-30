@@ -130,6 +130,7 @@ fun GitHubRepoDialog(
     canWrite: Boolean,
     onEnableWrite: (suspend () -> Unit)? = null,
     onAskAiAboutFile: ((repoFullName: String, path: String, content: String) -> Unit)? = null,
+    onOpenBuildStudio: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = LocalMolysPalette.current
@@ -819,6 +820,7 @@ fun GitHubRepoDialog(
                                     onRequestTriggerBuild = { workflow, ref ->
                                         pendingMutation = PendingGitHubMutation.TriggerBuild(repo, workflow, ref)
                                     },
+                                    onOpenBuildStudio = onOpenBuildStudio,
                                     refreshSignal = buildRefreshTrigger,
                                     modifier = Modifier
                                         .weight(1f)

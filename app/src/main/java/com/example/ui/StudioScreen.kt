@@ -107,6 +107,7 @@ import com.example.ui.components.SidebarContent
 import com.example.ui.components.ThinkingBox
 import com.example.ui.components.BROWSER_HOME_URL
 import com.example.ui.components.BrowserDialog
+import com.example.ui.components.BuildStudioDialog
 import com.example.ui.components.GitHubRepoDialog
 import com.example.ui.components.GoogleDriveDialog
 import com.example.ui.components.LocalOpenBrowser
@@ -139,6 +140,7 @@ fun StudioScreen(
     var githubBrowserOpen by remember { mutableStateOf(false) }
     var driveBrowserOpen by remember { mutableStateOf(false) }
     var localFolderOpen by remember { mutableStateOf(false) }
+    var buildStudioOpen by remember { mutableStateOf(false) }
     var youtubeUrl by remember { mutableStateOf<String?>(null) }
     var browserUrl by remember { mutableStateOf<String?>(null) }
     var githubLogin by remember { mutableStateOf<String?>(null) }
@@ -813,6 +815,10 @@ fun StudioScreen(
                 connectorsOpen = false
                 localFolderOpen = true
             },
+            onOpenBuildStudio = {
+                connectorsOpen = false
+                buildStudioOpen = true
+            },
             activity = connectorActivity
         )
     }
@@ -870,7 +876,21 @@ fun StudioScreen(
                 githubBrowserOpen = false
                 viewModel.askAboutSnippet("$repoFullName/$path", content)
             },
+            onOpenBuildStudio = {
+                githubBrowserOpen = false
+                buildStudioOpen = true
+            },
             onDismiss = { githubBrowserOpen = false }
+        )
+    }
+
+    if (buildStudioOpen) {
+        BuildStudioDialog(
+            onAskAiAboutFile = { name, content ->
+                buildStudioOpen = false
+                viewModel.askAboutSnippet(name, content)
+            },
+            onDismiss = { buildStudioOpen = false }
         )
     }
 

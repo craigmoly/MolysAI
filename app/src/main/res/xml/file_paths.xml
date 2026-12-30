@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="shared_images" path="images/" />
     <files-path name="generated_images" path="generated_images/" />
+    <files-path name="built_apks" path="built_apks/" />
 </paths>

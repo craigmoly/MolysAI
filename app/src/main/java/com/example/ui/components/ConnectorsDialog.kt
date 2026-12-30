@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
@@ -71,6 +72,7 @@ fun ConnectorsDialog(
     onBrowseGoogleDriveFiles: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
     onOpenLocalFolder: () -> Unit = {},
+    onOpenBuildStudio: () -> Unit = {},
     activity: List<ConnectorActivity> = emptyList()
 ) {
     val palette = LocalMolysPalette.current
@@ -267,6 +269,32 @@ fun ConnectorsDialog(
                 androidx.compose.material3.Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.width(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.connectors_local_folder_open))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.build_studio_section_title),
+                color = palette.foreground,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.build_studio_section_desc),
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onOpenBuildStudio,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.foreground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("connectors_open_build_studio_button")
+            ) {
+                androidx.compose.material3.Icon(Icons.Outlined.Build, contentDescription = null, modifier = Modifier.width(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.build_studio_open_button))
             }
             Spacer(Modifier.height(10.dp))
             ConnectorService(

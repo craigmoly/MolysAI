@@ -75,6 +75,7 @@ fun GitHubBuildTab(
     onRequestEnableWrite: (() -> Unit)?,
     onRequestSetupWorkflow: () -> Unit,
     onRequestTriggerBuild: (workflow: GitHubWorkflow, ref: String) -> Unit,
+    onOpenBuildStudio: (() -> Unit)? = null,
     refreshSignal: Int = 0,
     modifier: Modifier = Modifier
 ) {
@@ -302,6 +303,22 @@ fun GitHubBuildTab(
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.faint
                         )
+                    }
+                }
+
+                if (onOpenBuildStudio != null) {
+                    OutlinedButton(
+                        onClick = onOpenBuildStudio,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, palette.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("github_open_molys_build_studio_button")
+                    ) {
+                        Icon(Icons.Outlined.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.build_studio_open_from_github), maxLines = 1)
                     }
                 }
             }
