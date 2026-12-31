@@ -92,11 +92,12 @@ fun GitHubBuildTab(
 
     val activeBranch = branch.trim().ifBlank { repo.defaultBranch.ifBlank { "main" } }
     val selectedWorkflow = remember(workflows) {
-        workflows.firstOrNull {
-            it.path.endsWith("build-apk.yml", ignoreCase = true) ||
-                "apk" in it.name.lowercase() ||
-                "android" in it.name.lowercase()
-        } ?: workflows.firstOrNull()
+        workflows.firstOrNull { it.path.endsWith("release-apk.yml", ignoreCase = true) }
+            ?: workflows.firstOrNull { it.path.endsWith("build-apk.yml", ignoreCase = true) }
+            ?: workflows.firstOrNull {
+                "apk" in it.name.lowercase() || "android" in it.name.lowercase()
+            }
+            ?: workflows.firstOrNull()
     }
 
     LaunchedEffect(repo.fullName, localRefresh, refreshSignal) {

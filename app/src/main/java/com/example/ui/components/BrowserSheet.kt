@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -223,6 +224,8 @@ fun BrowserDialog(
     }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var rendererCrashed by remember { mutableStateOf(false) }
+    var webViewGeneration by remember { mutableIntStateOf(0) }
 
     val exitFullscreenVideo: () -> Unit = {
         customViewCallback?.onCustomViewHidden()
@@ -241,11 +244,6 @@ fun BrowserDialog(
     DisposableEffect(Unit) {
         onDispose {
             exitFullscreenVideo()
-            webViewRef?.apply {
-                stopLoading()
-                onPause()
-                destroy()
-            }
             webViewRef = null
         }
     }
@@ -686,89 +684,140 @@ fun BrowserDialog(
                     }
 
                     // Hardened WebView for general HTTPS web browsing & search
-                    AndroidView(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.WHITE)
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    javaScriptCanOpenWindowsAutomatically = false
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                    builtInZoomControls = true
-                                    displayZoomControls = false
-                                    allowFileAccess = false
-                                    allowContentAccess = false
-                                    @Suppress("DEPRECATION")
-                                    allowFileAccessFromFileURLs = false
-                                    @Suppress("DEPRECATION")
-                                    allowUniversalAccessFromFileURLs = false
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    setSupportMultipleWindows(false)
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val uri = request?.url ?: return true
-                                        return !isSafeWebUri(uri)
-                                    }
-
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                        isLoading = true
-                                        if (!url.isNullOrBlank() && isSafeWebUrl(url)) {
-                                            currentUrl = url
-                                            if (!addressFocused) addressField = TextFieldValue("")
-                                        }
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                    }
-
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        isLoading = false
-                                        if (!url.isNullOrBlank() && isSafeWebUrl(url)) {
-                                            currentUrl = url
-                                            if (!addressFocused) addressField = TextFieldValue("")
-                                        }
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                    }
-                                }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        loadProgress = newProgress
-                                        isLoading = newProgress < 100
-                                    }
-
-                                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                        if (view == null) return
-                                        if (customVideoView != null) {
-                                            callback?.onCustomViewHidden()
-                                            return
-                                        }
-                                        customVideoView = view
-                                        customViewCallback = callback
-                                    }
-
-                                    override fun onHideCustomView() {
-                                        customViewCallback = null
-                                        customVideoView = null
-                                    }
-                                }
-                                webViewRef = this
-                                loadUrl(currentUrl)
+                    if (rendererCrashed) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .background(palette.background)
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "The browser tab stopped unexpectedly.",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.foreground
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    webViewGeneration++
+                                    rendererCrashed = false
+                                    isLoading = true
+                                },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.accentForeground
+                                ),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Reload page")
                             }
                         }
-                    )
+                    } else {
+                        androidx.compose.runtime.key(webViewGeneration) {
+                            AndroidView(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        setBackgroundColor(android.graphics.Color.WHITE)
+                                        settings.apply {
+                                            javaScriptEnabled = true
+                                            domStorageEnabled = true
+                                            javaScriptCanOpenWindowsAutomatically = false
+                                            loadWithOverviewMode = true
+                                            useWideViewPort = true
+                                            builtInZoomControls = true
+                                            displayZoomControls = false
+                                            allowFileAccess = false
+                                            allowContentAccess = false
+                                            @Suppress("DEPRECATION")
+                                            allowFileAccessFromFileURLs = false
+                                            @Suppress("DEPRECATION")
+                                            allowUniversalAccessFromFileURLs = false
+                                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                            setSupportMultipleWindows(false)
+                                        }
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean {
+                                                val uri = request?.url ?: return true
+                                                return !isSafeWebUri(uri)
+                                            }
+
+                                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                                isLoading = true
+                                                if (!url.isNullOrBlank() && isSafeWebUrl(url)) {
+                                                    currentUrl = url
+                                                    if (!addressFocused) addressField = TextFieldValue("")
+                                                }
+                                                canGoBack = view?.canGoBack() == true
+                                                canGoForward = view?.canGoForward() == true
+                                            }
+
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                isLoading = false
+                                                if (!url.isNullOrBlank() && isSafeWebUrl(url)) {
+                                                    currentUrl = url
+                                                    if (!addressFocused) addressField = TextFieldValue("")
+                                                }
+                                                canGoBack = view?.canGoBack() == true
+                                                canGoForward = view?.canGoForward() == true
+                                            }
+
+                                            override fun onRenderProcessGone(
+                                                view: WebView?,
+                                                detail: RenderProcessGoneDetail?
+                                            ): Boolean {
+                                                exitFullscreenVideo()
+                                                webViewRef = null
+                                                isLoading = false
+                                                view?.safeDestroy()
+                                                rendererCrashed = true
+                                                return true
+                                            }
+                                        }
+                                        webChromeClient = object : WebChromeClient() {
+                                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                loadProgress = newProgress
+                                                isLoading = newProgress < 100
+                                            }
+
+                                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                                if (view == null) return
+                                                if (customVideoView != null) {
+                                                    callback?.onCustomViewHidden()
+                                                    return
+                                                }
+                                                customVideoView = view
+                                                customViewCallback = callback
+                                            }
+
+                                            override fun onHideCustomView() {
+                                                customViewCallback = null
+                                                customVideoView = null
+                                            }
+                                        }
+                                        webViewRef = this
+                                        loadUrl(currentUrl)
+                                    }
+                                },
+                                onRelease = { view ->
+                                    if (webViewRef === view) webViewRef = null
+                                    view.safeDestroy()
+                                }
+                            )
+                        }
+                    }
                 }
 
                 // Fullscreen video overlay when a webpage enters fullscreen playback

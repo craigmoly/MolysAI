@@ -84,11 +84,12 @@ object GitHubChatContextHelper {
                 } else {
                     runCatching {
                         val wfList = githubRepo.workflows(matchedRepo.owner, matchedRepo.name)
-                        val targetWf = wfList.firstOrNull {
-                            it.path.endsWith("build-apk.yml", ignoreCase = true) ||
-                                "apk" in it.name.lowercase() ||
-                                "android" in it.name.lowercase()
-                        } ?: wfList.firstOrNull()
+                        val targetWf = wfList.firstOrNull { it.path.endsWith("release-apk.yml", ignoreCase = true) }
+                            ?: wfList.firstOrNull { it.path.endsWith("build-apk.yml", ignoreCase = true) }
+                            ?: wfList.firstOrNull {
+                                "apk" in it.name.lowercase() || "android" in it.name.lowercase()
+                            }
+                            ?: wfList.firstOrNull()
                         if (targetWf == null) {
                             "\n\nBuild trigger note: No GitHub Actions workflow was found in ${matchedRepo.fullName}. " +
                                 "Tell the user they can open Tools → Connectors → Browse repositories → ${matchedRepo.name} → Build → Add Android APK workflow."

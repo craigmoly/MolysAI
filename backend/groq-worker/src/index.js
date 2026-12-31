@@ -121,7 +121,7 @@ async function githubStart(request, env) {
   authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
   authorize.searchParams.set("redirect_uri", callback);
   authorize.searchParams.set("state", state);
-  authorize.searchParams.set("scope", "repo");
+  authorize.searchParams.set("scope", "repo workflow");
   authorize.searchParams.set("allow_signup", "false");
   return json({ authorization_url: authorize.toString() });
 }
